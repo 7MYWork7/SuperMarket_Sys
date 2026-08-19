@@ -1,0 +1,8 @@
+لإنشاء ملف Migration وتطبيقه على قاعدة البيانات:
+npx prisma migrate dev --name init
+
+
+
+يمكنك دائماً فتح واجهة Prisma المرئية (Prisma Studio) 
+لتصفح وإدارة بياناتك عبر المتصفح بسهولة عن طريق تنفيذ هذا الأمر:
+npx prisma studio

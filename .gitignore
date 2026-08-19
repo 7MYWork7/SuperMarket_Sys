@@ -1,0 +1,33 @@
+.next/
+node_modules/
+dist/
+build/
+out/
+
+# Environment variables
+.env
+.env*.local
+
+# Testing
+coverage/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Database
+*.db
+*.db-journal
+
+# Misc
+*.pem
+*.key
+.vercel

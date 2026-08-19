@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx prisma *)",
+      "Bash(npm run *)",
+      "Bash(npm install *)",
+      "Skill(claude-md-management:revise-claude-md)",
+      "PowerShell(npm run *)",
+      "PowerShell(npx tsc --noEmit)",
+      "PowerShell(Get-ChildItem \"src\" -Recurse -File | ForEach-Object { $_.FullName.Replace\\(\\(Get-Location\\).Path + '\\\\',''\\) })",
+      "PowerShell($required = @\\('# CLAUDE.md','This file provides guidance to Claude Code \\(claude.ai/code\\) when working with code in this repository.','## Commands','## Architecture','## Current verification baseline'\\); $content = Get-Content -Raw \"CLAUDE.md\"; $missing = $required | Where-Object { -not $content.Contains\\($_\\) }; if \\($missing\\) { Write-Error \"Missing required sections: $\\($missing -join '; '\\)\"; exit 1 }; Write-Output \"CLAUDE.md contains the required header and core sections.\")",
+      "Skill(update-config)"
+    ]
+  }
+}

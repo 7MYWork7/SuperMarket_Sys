@@ -10,6 +10,9 @@ import {
   Receipt,
   Bell,
   DollarSign,
+  Ruler,
+  Edit2,
+  Trash2,
 } from "lucide-react";
 
 interface Settings {
@@ -21,6 +24,7 @@ const TABS = [
   { id: "tax", label: "الضرائب والعملة", icon: DollarSign },
   { id: "receipt", label: "الإيصال", icon: Receipt },
   { id: "notifications", label: "الإشعارات", icon: Bell },
+  { id: "units", label: "وحدات القياس", icon: Ruler },
 ];
 
 export default function SettingsPage() {
@@ -29,6 +33,19 @@ export default function SettingsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [activeTab, setActiveTab] = useState("store");
+
+  // Units management state
+  const [units, setUnits] = useState<any[]>([]);
+  const [showUnitForm, setShowUnitForm] = useState(false);
+  const [editingUnitId, setEditingUnitId] = useState<string | null>(null);
+  const [isSubmittingUnit, setIsSubmittingUnit] = useState(false);
+  const [unitForm, setUnitForm] = useState({
+    name: "",
+    nameAr: "",
+    conversionRate: "1",
+    isDecimal: false,
+    isActive: true,
+  });
 
   const fetchSettings = async () => {
     setIsLoading(true);
@@ -48,6 +65,80 @@ export default function SettingsPage() {
   useEffect(() => {
     if (session) fetchSettings();
   }, [session]);
+
+  // Fetch units when units tab is active
+  useEffect(() => {
+    if (activeTab === "units" && session) {
+      fetchUnits();
+    }
+  }, [activeTab, session]);
+
+  const fetchUnits = async () => {
+    try {
+      const res = await fetch("/api/units");
+      const data = await res.json();
+      setUnits(data.units || []);
+    } catch (error) {
+      toast.error("فشل في جلب وحدات القياس");
+    }
+  };
+
+  const resetUnitForm = () => {
+    setUnitForm({ name: "", nameAr: "", conversionRate: "1", isDecimal: false, isActive: true });
+    setEditingUnitId(null);
+    setShowUnitForm(false);
+  };
+
+  const handleUnitSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unitForm.nameAr) {
+      toast.error("يرجى ملء الحقول المطلوبة");
+      return;
+    }
+
+    setIsSubmittingUnit(true);
+    try {
+      const url = editingUnitId ? `/api/units/${editingUnitId}` : "/api/units";
+      const method = editingUnitId ? "PATCH" : "POST";
+
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...unitForm,
+          conversionRate: Number(unitForm.conversionRate),
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error);
+      }
+
+      toast.success(editingUnitId ? "تم تحديث وحدة القياس" : "تم إنشاء وحدة القياس بنجاح");
+      resetUnitForm();
+      fetchUnits();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "فشل في الحفظ");
+    } finally {
+      setIsSubmittingUnit(false);
+    }
+  };
+
+  const handleUnitDelete = async (unit: any) => {
+    if (!confirm(`هل أنت متأكد من حذف "${unit.nameAr}"؟`)) return;
+    try {
+      const res = await fetch(`/api/units/${unit.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error);
+      }
+      toast.success("تم حذف وحدة القياس");
+      fetchUnits();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "فشل في الحذف");
+    }
+  };
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -362,6 +453,155 @@ export default function SettingsPage() {
                 <div className="w-11 h-6 bg-gray-200 peer-focus:ring-2 peer-focus:ring-primary rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
               </label>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Units Tab */}
+      {activeTab === "units" && (
+        <div className="bg-card rounded-xl p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold">إدارة وحدات القياس</h2>
+            <button
+              onClick={() => { resetUnitForm(); setShowUnitForm(!showUnitForm); }}
+              className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm"
+            >
+              {showUnitForm ? "إلغاء" : "إضافة وحدة"}
+            </button>
+          </div>
+
+          {showUnitForm && (
+            <form onSubmit={handleUnitSubmit} className="p-4 border rounded-lg space-y-3 bg-muted/30">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium mb-1">الاسم العربي *</label>
+                  <input
+                    type="text"
+                    value={unitForm.nameAr}
+                    onChange={(e) => setUnitForm({ ...unitForm, nameAr: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1">الاسم الإنجليزي</label>
+                  <input
+                    type="text"
+                    value={unitForm.name}
+                    onChange={(e) => setUnitForm({ ...unitForm, name: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1">معامل التحويل</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={unitForm.conversionRate}
+                    onChange={(e) => setUnitForm({ ...unitForm, conversionRate: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div className="flex items-center gap-4 pt-6">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={unitForm.isDecimal}
+                      onChange={(e) => setUnitForm({ ...unitForm, isDecimal: e.target.checked })}
+                      className="w-4 h-4"
+                    />
+                    <span className="text-sm">بيع عشري</span>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={unitForm.isActive}
+                      onChange={(e) => setUnitForm({ ...unitForm, isActive: e.target.checked })}
+                      className="w-4 h-4"
+                    />
+                    <span className="text-sm">نشط</span>
+                  </label>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={isSubmittingUnit}
+                  className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 text-sm"
+                >
+                  {isSubmittingUnit ? "جاري الحفظ..." : editingUnitId ? "تحديث" : "إضافة"}
+                </button>
+                <button
+                  type="button"
+                  onClick={resetUnitForm}
+                  className="px-4 py-2 border rounded-lg hover:bg-muted transition-colors text-sm"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-muted">
+                <tr>
+                  <th className="px-3 py-2 text-right font-semibold">الوحدة</th>
+                  <th className="px-3 py-2 text-right font-semibold">النوع</th>
+                  <th className="px-3 py-2 text-right font-semibold">الحالة</th>
+                  <th className="px-3 py-2 text-right font-semibold">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {units.map((unit) => (
+                  <tr key={unit.id} className="border-t hover:bg-muted/50">
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <Ruler className="w-4 h-4 text-muted-foreground" />
+                        <span className="font-medium">{unit.nameAr}</span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <span className={`px-2 py-1 rounded-full text-xs ${unit.isDecimal ? "bg-blue-100 text-blue-700" : "bg-gray-100 text-gray-700"}`}>
+                        {unit.isDecimal ? "عشري" : " صحيح"}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2">
+                      <span className={`px-2 py-1 rounded-full text-xs ${unit.isActive ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-700"}`}>
+                        {unit.isActive ? "نشط" : "غير نشط"}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex gap-1">
+                        <button
+                          onClick={() => {
+                            setUnitForm({
+                              name: unit.name,
+                              nameAr: unit.nameAr,
+                              conversionRate: unit.conversionRate.toString(),
+                              isDecimal: unit.isDecimal,
+                              isActive: unit.isActive,
+                            });
+                            setEditingUnitId(unit.id);
+                            setShowUnitForm(true);
+                          }}
+                          className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => handleUnitDelete(unit)}
+                          className="p-1.5 text-muted-foreground hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

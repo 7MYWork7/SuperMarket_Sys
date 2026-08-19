@@ -38,6 +38,7 @@ interface CartItem {
   total: number;
   costPrice: number;
   unitId: string;
+  isDecimal: boolean;
 }
 
 interface Customer {
@@ -86,7 +87,7 @@ const printReceipt = (sale: ReceiptData, storeSettings: Record<string, string>) 
       (item) => `
     <tr>
       <td style="padding:4px 0;text-align:right">${item.nameAr}</td>
-      <td style="padding:4px 0;text-align:center">${formatNumber(item.quantity, 0)}</td>
+      <td style="padding:4px 0;text-align:center">${item.isDecimal ? formatNumber(item.quantity, 2) : formatNumber(item.quantity, 0)}</td>
       <td style="padding:4px 0;text-align:center">${formatCurrency(item.unitPrice)}</td>
       <td style="padding:4px 0;text-align:left">${formatCurrency(item.total)}</td>
     </tr>`
@@ -394,6 +395,7 @@ export default function POSPage() {
         total: itemTotal + taxAmount,
         costPrice: Number(product.costPrice),
         unitId: product.unitId,
+        isDecimal: product.unit?.isDecimal || false,
       };
 
       setCart([...cart, newItem]);
@@ -783,7 +785,7 @@ export default function POSPage() {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <button
-                          onClick={() => updateQuantity(item.id, item.quantity - (item.quantity >= 1 ? 1 : 0.1))}
+                          onClick={() => updateQuantity(item.id, item.quantity - (item.isDecimal ? 0.25 : 1))}
                           className="w-8 h-8 bg-secondary hover:bg-secondary/80 rounded-md flex items-center justify-center"
                         >
                           <Minus className="w-4 h-4" />
@@ -795,12 +797,12 @@ export default function POSPage() {
                             const val = parseFloat(e.target.value);
                             if (!isNaN(val)) updateQuantity(item.id, val);
                           }}
-                          step="0.01"
-                          min="0.01"
+                          step={item.isDecimal ? "0.25" : "1"}
+                          min={item.isDecimal ? "0.25" : "1"}
                           className="w-16 text-center font-medium bg-background border border-input rounded-md px-1 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                         />
                         <button
-                          onClick={() => updateQuantity(item.id, item.quantity + (item.quantity >= 1 ? 1 : 0.1))}
+                          onClick={() => updateQuantity(item.id, item.quantity + (item.isDecimal ? 0.25 : 1))}
                           className="w-8 h-8 bg-secondary hover:bg-secondary/80 rounded-md flex items-center justify-center"
                         >
                           <Plus className="w-4 h-4" />
@@ -809,7 +811,7 @@ export default function POSPage() {
 
                       <div className="text-left">
                         <p className="text-sm text-muted-foreground">
-                          {formatCurrency(item.unitPrice)} × {formatNumber(item.quantity, 3)}
+                          {formatCurrency(item.unitPrice)} × {formatNumber(item.quantity, item.isDecimal ? 2 : 0)}
                         </p>
                         <p className="font-bold text-primary">
                           {formatCurrency(item.total)}

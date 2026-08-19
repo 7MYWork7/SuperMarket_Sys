@@ -10,6 +10,7 @@ const unitSchema = z.object({
   abbreviation: z.string().min(1).optional(),
   abbreviationAr: z.string().min(1).optional(),
   conversionRate: z.number().positive().optional(),
+  isDecimal: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });
 

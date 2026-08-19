@@ -125,6 +125,7 @@ model Unit {
   abbreviationAr  String
   baseUnit        Boolean   @default(false)
   conversionRate  Decimal   @default(1) @db.Decimal(10, 4) // Rate to base unit
+  isDecimal       Boolean   @default(false) // Whether products using this unit are sold by decimal (e.g., kg) or integer (e.g., piece)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

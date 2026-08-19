@@ -48,6 +48,7 @@ interface Brand {
 interface Unit {
   id: string;
   nameAr: string;
+  isDecimal: boolean;
 }
 
 export default function ProductsPage() {
@@ -325,7 +326,7 @@ export default function ProductsPage() {
                 >
                   <option value="">اختر الوحدة</option>
                   {units.map((u) => (
-                    <option key={u.id} value={u.id}>{u.nameAr}</option>
+                    <option key={u.id} value={u.id}>{u.nameAr} ({u.isDecimal ? "عشري" : " صحيح"})</option>
                   ))}
                 </select>
               </div>

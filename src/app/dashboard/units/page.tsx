@@ -17,6 +17,7 @@ interface Unit {
   name: string;
   nameAr: string;
   conversionRate: number;
+  isDecimal: boolean;
   isActive: boolean;
   _count: { products: number };
 }
@@ -34,6 +35,7 @@ export default function UnitsPage() {
     name: "",
     nameAr: "",
     conversionRate: "1",
+    isDecimal: false,
     isActive: true,
   });
 
@@ -56,7 +58,7 @@ export default function UnitsPage() {
   }, [session, searchTerm]);
 
   const resetForm = () => {
-    setForm({ name: "", nameAr: "", conversionRate: "1", isActive: true });
+    setForm({ name: "", nameAr: "", conversionRate: "1", isDecimal: false, isActive: true });
     setEditingId(null);
     setShowForm(false);
   };
@@ -102,6 +104,7 @@ export default function UnitsPage() {
       name: unit.name,
       nameAr: unit.nameAr,
       conversionRate: unit.conversionRate.toString(),
+      isDecimal: unit.isDecimal,
       isActive: unit.isActive,
     });
     setEditingId(unit.id);
@@ -197,6 +200,16 @@ export default function UnitsPage() {
                 />
                 <label className="text-sm font-medium">نشط</label>
               </div>
+              <div className="flex items-center gap-2 pt-6">
+                <input
+                  type="checkbox"
+                  checked={form.isDecimal}
+                  onChange={(e) => setForm({ ...form, isDecimal: e.target.checked })}
+                  className="w-4 h-4"
+                />
+                <label className="text-sm font-medium">بيع عشري (مثل الكيلوجرام)</label>
+                <p className="text-xs text-muted-foreground">السماح بكميات كسرية</p>
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -238,6 +251,7 @@ export default function UnitsPage() {
               <th className="px-4 py-3 text-left text-sm font-semibold">الوحدة</th>
               <th className="px-4 py-3 text-left text-sm font-semibold">الاسم الإنجليزي</th>
               <th className="px-4 py-3 text-left text-sm font-semibold">معامل التحويل</th>
+              <th className="px-4 py-3 text-left text-sm font-semibold">النوع</th>
               <th className="px-4 py-3 text-left text-sm font-semibold">عدد المنتجات</th>
               <th className="px-4 py-3 text-left text-sm font-semibold">الحالة</th>
               <th className="px-4 py-3 text-left text-sm font-semibold">الإجراءات</th>
@@ -246,13 +260,13 @@ export default function UnitsPage() {
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center">
+                <td colSpan={7} className="px-4 py-8 text-center">
                   <RefreshCw className="w-5 h-5 animate-spin mx-auto" />
                 </td>
               </tr>
             ) : units.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
                   لا توجد وحدات قياس
                 </td>
               </tr>
@@ -267,6 +281,17 @@ export default function UnitsPage() {
                   </td>
                   <td className="px-4 py-3 text-sm">{unit.name}</td>
                   <td className="px-4 py-3 text-sm">{unit.conversionRate}</td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={`px-2 py-1 rounded-full text-xs ${
+                        unit.isDecimal
+                          ? "bg-blue-100 text-blue-700"
+                          : "bg-gray-100 text-gray-700"
+                      }`}
+                    >
+                      {unit.isDecimal ? "عشري" : " صحيح"}
+                    </span>
+                  </td>
                   <td className="px-4 py-3 text-sm">{unit._count.products} منتج</td>
                   <td className="px-4 py-3">
                     <span

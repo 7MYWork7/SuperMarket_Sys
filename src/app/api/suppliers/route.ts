@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 
 const supplierSchema = z.object({
-  code: z.string().min(1, "رمز المورد مطلوب"),
+  code: z.string().optional(),
   name: z.string().optional(),
   nameAr: z.string().min(1, "الاسم العربي مطلوب"),
   email: z.string().email("بريد إلكتروني غير صالح").optional().or(z.literal("")),
@@ -81,8 +81,15 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const validatedData = supplierSchema.parse(body);
 
+    // Auto-generate code if not provided
+    let code = validatedData.code;
+    if (!code) {
+      const count = await prisma.supplier.count();
+      code = `SUP-${String(count + 1).padStart(4, "0")}`;
+    }
+
     const existingCode = await prisma.supplier.findUnique({
-      where: { code: validatedData.code },
+      where: { code },
     });
 
     if (existingCode) {
@@ -95,6 +102,7 @@ export async function POST(request: NextRequest) {
     const supplier = await prisma.supplier.create({
       data: {
         ...validatedData,
+        code,
         name: validatedData.name || "",
         currentBalance: 0,
       },

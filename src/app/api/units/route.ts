@@ -10,6 +10,7 @@ const unitSchema = z.object({
   abbreviation: z.string().min(1, "الاختصار مطلوب"),
   abbreviationAr: z.string().min(1, "الاختصار العربي مطلوب"),
   conversionRate: z.number().positive("معامل التحويل يجب أن يكون موجباً").default(1),
+  isDecimal: z.boolean().default(false),
   isActive: z.boolean().default(true),
 });
 

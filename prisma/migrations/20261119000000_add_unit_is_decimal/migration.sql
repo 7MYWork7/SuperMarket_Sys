@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Unit" ADD COLUMN IF NOT EXISTS "isDecimal" BOOLEAN NOT NULL DEFAULT false;

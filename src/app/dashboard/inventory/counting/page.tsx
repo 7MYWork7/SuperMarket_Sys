@@ -153,7 +153,7 @@ export default function CountingPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">عد المخزون</h1>
           <p className="text-muted-foreground">
-            مقارنة المخزون الفعلي بالم-system وتسجيل الفروقات
+            مقارنة المخزون الفعلي بالنظام وتسجيل الفروقات
           </p>
         </div>
         <div className="flex items-center gap-4">
@@ -203,12 +203,12 @@ export default function CountingPage() {
         <table className="w-full">
           <thead className="bg-muted">
             <tr>
-              <th className="px-4 py-3 text-left text-sm font-semibold">المنتج</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">المستودع</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">الكمية بالنظام</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">الكمية الفعلية</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">الفرق</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">إجراء</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">المنتج</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">المستودع</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">الكمية بالنظام</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">الكمية الفعلية</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">الفرق</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">إجراء</th>
             </tr>
           </thead>
           <tbody>

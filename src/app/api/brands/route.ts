@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const brandSchema = z.object({
@@ -13,10 +12,8 @@ const brandSchema = z.object({
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("brands", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search");
@@ -46,15 +43,29 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("brands", "create");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = brandSchema.parse(body);
 
-    const brand = await prisma.brand.create({ data: { ...validatedData, name: validatedData.name || "" } });
+    const uniqueName =
+      validatedData.name?.trim() ||
+      `brand-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+
+    const existing = await prisma.brand.findUnique({
+      where: { name: uniqueName },
+    });
+    if (existing) {
+      return NextResponse.json(
+        { error: "اسم العلامة التجارية الإنجليزي مستخدم بالفعل" },
+        { status: 400 }
+      );
+    }
+
+    const brand = await prisma.brand.create({
+      data: { ...validatedData, name: uniqueName },
+    });
 
     await prisma.auditLog.create({
       data: {
@@ -62,7 +73,7 @@ export async function POST(request: NextRequest) {
         action: "create",
         resource: "brand",
         resourceId: brand.id,
-        newData: brand as any,
+        newData: sanitizeAuditData(brand),
       },
     });
 

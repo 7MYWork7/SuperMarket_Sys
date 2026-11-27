@@ -325,12 +325,12 @@ export default function UsersPage() {
           <table className="w-full">
             <thead className="bg-muted">
               <tr>
-                <th className="px-4 py-3 text-left text-sm font-semibold">المستخدم</th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">البريد</th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">الدور</th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">آخر دخول</th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">الحالة</th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">الإجراءات</th>
+                <th className="px-4 py-3 text-right text-sm font-semibold">المستخدم</th>
+                <th className="px-4 py-3 text-right text-sm font-semibold">البريد</th>
+                <th className="px-4 py-3 text-right text-sm font-semibold">الدور</th>
+                <th className="px-4 py-3 text-right text-sm font-semibold">آخر دخول</th>
+                <th className="px-4 py-3 text-right text-sm font-semibold">الحالة</th>
+                <th className="px-4 py-3 text-right text-sm font-semibold">الإجراءات</th>
               </tr>
             </thead>
             <tbody>

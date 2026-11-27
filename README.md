@@ -431,7 +431,7 @@ npx prisma validate
 - تخزين مؤقت عبر **React Query**
 - Pagination للبيانات الكبيرة
 - Code Splitting تلقائي عبر Next.js
-- 최적화 للصور والأصول الثابتة
+- التحسين التلقائي للصور والأصول الثابتة
 
 ---
 

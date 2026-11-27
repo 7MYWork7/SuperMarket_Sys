@@ -32,12 +32,20 @@ interface Role {
 }
 
 const RESOURCES = [
-  "products", "categories", "brands", "units", "inventory", "sales",
+  "products", "categories", "brands", "units", "warehouses", "inventory", "sales",
   "purchases", "customers", "suppliers", "expenses", "incomes",
-  "cash_registers", "reports", "users", "roles", "settings",
+  "cash_registers", "reports", "users", "roles", "settings", "audit_logs",
 ];
 
 const ACTIONS = ["create", "read", "update", "delete", "export"];
+
+const ACTION_LABELS: Record<string, string> = {
+  create: "إنشاء",
+  read: "عرض",
+  update: "تعديل",
+  delete: "حذف",
+  export: "تصدير",
+};
 
 export default function RolesPage() {
   const { data: session } = useSession();
@@ -58,9 +66,16 @@ export default function RolesPage() {
   const fetchRoles = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch("/api/roles");
-      const data = await res.json();
+      const [rolesRes, permsRes] = await Promise.all([
+        fetch("/api/roles"),
+        fetch("/api/permissions"),
+      ]);
+      const data = await rolesRes.json();
       setRoles(data.roles || []);
+      if (permsRes.ok) {
+        const permData = await permsRes.json();
+        setAllPermissions(permData.permissions || []);
+      }
     } catch {
       toast.error("فشل في جلب الأدوار");
     } finally {
@@ -87,12 +102,25 @@ export default function RolesPage() {
     });
   };
 
+  const getAvailableActions = (resource: string) => {
+    if (allPermissions.length === 0) return ACTIONS;
+    const found = ACTIONS.filter((a) =>
+      allPermissions.some((p) => p.resource === resource && p.action === a)
+    );
+    return found.length > 0 ? found : ACTIONS;
+  };
+
   const toggleResourceAll = (resource: string) => {
+    const resourceActions = getAvailableActions(resource);
     setForm((prev) => {
       const next = new Set(prev.selectedPermissions);
-      const allSelected = ACTIONS.every((a) => next.has(`${resource}:${a}`));
-      ACTIONS.forEach((a) => {
-        allSelected ? next.delete(`${resource}:${a}`) : next.add(`${resource}:${a}`);
+      const allSelected = resourceActions.every((a) => next.has(`${resource}:${a}`));
+      resourceActions.forEach((a) => {
+        if (allSelected) {
+          next.delete(`${resource}:${a}`);
+        } else {
+          next.add(`${resource}:${a}`);
+        }
       });
       return { ...prev, selectedPermissions: next };
     });
@@ -172,10 +200,11 @@ export default function RolesPage() {
 
   const RESOURCE_LABELS: Record<string, string> = {
     products: "المنتجات", categories: "الفئات", brands: "العلامات",
-    units: "الوحدات", inventory: "المخزون", sales: "المبيعات",
+    units: "الوحدات", warehouses: "المستودعات", inventory: "المخزون", sales: "المبيعات",
     purchases: "المشتريات", customers: "العملاء", suppliers: "الموردين",
     expenses: "المصروفات", incomes: "الإيرادات", cash_registers: "الصناديق",
-    reports: "التقارير", users: "المستخدمين", roles: "الأدوار", settings: "الإعدادات",
+    reports: "التقارير", users: "الموظفين", roles: "الأدوار",
+    settings: "الإعدادات", audit_logs: "سجل التدقيق",
   };
 
   return (
@@ -247,16 +276,19 @@ export default function RolesPage() {
                 <table className="w-full text-sm">
                   <thead className="bg-muted">
                     <tr>
-                      <th className="px-3 py-2 text-left">المورد</th>
+                      <th className="px-3 py-2 text-right">المورد</th>
                       {ACTIONS.map((a) => (
-                        <th key={a} className="px-3 py-2 text-center">{a}</th>
+                        <th key={a} className="px-3 py-2 text-center">
+                          {ACTION_LABELS[a] || a}
+                        </th>
                       ))}
                       <th className="px-3 py-2 text-center">الكل</th>
                     </tr>
                   </thead>
                   <tbody>
                     {RESOURCES.map((resource) => {
-                      const allSelected = ACTIONS.every((a) =>
+                      const availableActions = getAvailableActions(resource);
+                      const allSelected = availableActions.every((a) =>
                         form.selectedPermissions.has(`${resource}:${a}`)
                       );
                       return (
@@ -264,16 +296,34 @@ export default function RolesPage() {
                           <td className="px-3 py-2 font-medium">
                             {RESOURCE_LABELS[resource] || resource}
                           </td>
-                          {ACTIONS.map((action) => (
-                            <td key={action} className="px-3 py-2 text-center">
-                              <input
-                                type="checkbox"
-                                checked={form.selectedPermissions.has(`${resource}:${action}`)}
-                                onChange={() => togglePermission(resource, action)}
-                                className="w-4 h-4"
-                              />
-                            </td>
-                          ))}
+                          {ACTIONS.map((action) => {
+                            const isAvailable =
+                              allPermissions.length === 0 ||
+                              allPermissions.some(
+                                (p) =>
+                                  p.resource === resource && p.action === action
+                              );
+                            return (
+                              <td key={action} className="px-3 py-2 text-center">
+                                {isAvailable ? (
+                                  <input
+                                    type="checkbox"
+                                    checked={form.selectedPermissions.has(
+                                      `${resource}:${action}`
+                                    )}
+                                    onChange={() =>
+                                      togglePermission(resource, action)
+                                    }
+                                    className="w-4 h-4"
+                                  />
+                                ) : (
+                                  <span className="text-muted-foreground text-xs">
+                                    -
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          })}
                           <td className="px-3 py-2 text-center">
                             <button
                               type="button"

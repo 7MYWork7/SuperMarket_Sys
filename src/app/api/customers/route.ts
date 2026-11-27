@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
+import { nextSequence, formatCode } from "@/lib/sequences";
 import { z } from "zod";
 
 const customerSchema = z.object({
-  code: z.string().min(1, "رمز العميل مطلوب"),
+  code: z.string().optional(),
   name: z.string().optional(),
   nameAr: z.string().min(1, "الاسم العربي مطلوب"),
   email: z.string().email("بريد إلكتروني غير صالح").optional().or(z.literal("")),
   phone: z.string().optional(),
   address: z.string().optional(),
   taxNumber: z.string().optional(),
-  creditLimit: z.number().default(0),
+  creditLimit: z.number().min(0).default(0),
   isActive: z.boolean().default(true),
   notes: z.string().optional(),
 });
@@ -20,10 +20,8 @@ const customerSchema = z.object({
 // GET all customers
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("customers", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get("page") || "1");
@@ -74,17 +72,21 @@ export async function GET(request: NextRequest) {
 // POST create customer
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("customers", "create");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = customerSchema.parse(body);
 
+    let code = validatedData.code?.trim();
+    if (!code) {
+      const seq = await nextSequence(prisma, "CUST");
+      code = formatCode("CUST", seq);
+    }
+
     // Check if code already exists
     const existingCode = await prisma.customer.findUnique({
-      where: { code: validatedData.code },
+      where: { code },
     });
 
     if (existingCode) {
@@ -97,7 +99,9 @@ export async function POST(request: NextRequest) {
     const customer = await prisma.customer.create({
       data: {
         ...validatedData,
-        name: validatedData.name || "",
+        code,
+        name: validatedData.name?.trim() || validatedData.nameAr.trim(),
+        email: validatedData.email?.trim() || null,
         currentBalance: 0,
       },
     });
@@ -108,7 +112,7 @@ export async function POST(request: NextRequest) {
         action: "create",
         resource: "customer",
         resourceId: customer.id,
-        newData: customer as any,
+        newData: sanitizeAuditData(customer),
       },
     });
 

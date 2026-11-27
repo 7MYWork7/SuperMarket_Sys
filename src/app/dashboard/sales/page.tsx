@@ -50,6 +50,12 @@ interface SalesResponse {
   page: number;
   limit: number;
   totalPages: number;
+  pagination?: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
 }
 
 const STATUS_OPTIONS = [
@@ -104,8 +110,8 @@ export default function SalesPage() {
       if (!res.ok) throw new Error("Failed to fetch sales");
       const data: SalesResponse = await res.json();
       setSales(data.sales || []);
-      setTotalPages(data.totalPages || 1);
-      setTotalItems(data.total || 0);
+      setTotalPages(data.pagination?.totalPages || data.totalPages || 1);
+      setTotalItems(data.pagination?.total || data.total || 0);
     } catch (error) {
       toast.error("فشل في جلب بيانات المبيعات");
       console.error("Error fetching sales:", error);
@@ -225,28 +231,28 @@ export default function SalesPage() {
           <table className="w-full">
             <thead className="bg-muted">
               <tr>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   رقم الفاتورة
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   العميل
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   التاريخ
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الإجمالي
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   المدفوع
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   طريقة الدفع
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الحالة
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الإجراءات
                 </th>
               </tr>

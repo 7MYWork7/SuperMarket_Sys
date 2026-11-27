@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
+import { nextSequence, formatCode } from "@/lib/sequences";
 import { z } from "zod";
 
 const supplierSchema = z.object({
@@ -19,10 +19,8 @@ const supplierSchema = z.object({
 // GET all suppliers
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("suppliers", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get("page") || "1");
@@ -73,19 +71,17 @@ export async function GET(request: NextRequest) {
 // POST create supplier
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("suppliers", "create");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = supplierSchema.parse(body);
 
     // Auto-generate code if not provided
-    let code = validatedData.code;
+    let code = validatedData.code?.trim();
     if (!code) {
-      const count = await prisma.supplier.count();
-      code = `SUP-${String(count + 1).padStart(4, "0")}`;
+      const seq = await nextSequence(prisma, "SUP");
+      code = formatCode("SUP", seq);
     }
 
     const existingCode = await prisma.supplier.findUnique({
@@ -103,7 +99,8 @@ export async function POST(request: NextRequest) {
       data: {
         ...validatedData,
         code,
-        name: validatedData.name || "",
+        name: validatedData.name?.trim() || validatedData.nameAr.trim(),
+        email: validatedData.email?.trim() || null,
         currentBalance: 0,
       },
     });
@@ -114,7 +111,7 @@ export async function POST(request: NextRequest) {
         action: "create",
         resource: "supplier",
         resourceId: supplier.id,
-        newData: supplier as any,
+        newData: sanitizeAuditData(supplier),
       },
     });
 

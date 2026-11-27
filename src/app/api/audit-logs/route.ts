@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission } from "@/lib/rbac";
+import { parseStartOfDay, parseEndOfDay } from "@/lib/date-utils";
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("audit_logs", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get("page") || "1");
@@ -35,15 +33,14 @@ export async function GET(request: NextRequest) {
     }
 
     if (startDate || endDate) {
-      where.createdAt = {};
+      const dateFilter: Record<string, Date> = {};
       if (startDate) {
-        (where.createdAt as Record<string, unknown>).gte = new Date(startDate);
+        dateFilter.gte = parseStartOfDay(startDate);
       }
       if (endDate) {
-        (where.createdAt as Record<string, unknown>).lte = new Date(
-          endDate + "T23:59:59.999Z"
-        );
+        dateFilter.lte = parseEndOfDay(endDate);
       }
+      where.createdAt = dateFilter;
     }
 
     const [logs, total] = await Promise.all([

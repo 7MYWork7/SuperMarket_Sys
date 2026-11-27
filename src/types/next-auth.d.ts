@@ -8,6 +8,7 @@ declare module "next-auth" {
     fullName: string;
     role: string;
     roleId: string;
+    isActive: boolean;
     permissions: Array<{
       resource: string;
       action: string;
@@ -22,6 +23,7 @@ declare module "next-auth" {
       fullName: string;
       role: string;
       roleId: string;
+      isActive: boolean;
       permissions: Array<{
         resource: string;
         action: string;
@@ -37,6 +39,8 @@ declare module "next-auth/jwt" {
     fullName: string;
     role: string;
     roleId: string;
+    isActive: boolean;
+    lastRefreshed?: number;
     permissions: Array<{
       resource: string;
       action: string;

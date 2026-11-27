@@ -192,16 +192,16 @@ export default function InventoryReportPage() {
               <table className="w-full">
                 <thead className="bg-muted">
                   <tr>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       التصنيف
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       عدد المنتجات
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       الكمية الإجمالية
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       القيمة الإجمالية
                     </th>
                   </tr>
@@ -249,22 +249,22 @@ export default function InventoryReportPage() {
               <table className="w-full">
                 <thead className="bg-muted">
                   <tr>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       المنتج
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       الكود
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       المستودع
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       الكمية الحالية
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       حد إعادة الطلب
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       كمية إعادة الطلب
                     </th>
                   </tr>
@@ -322,13 +322,13 @@ export default function InventoryReportPage() {
               <table className="w-full">
                 <thead className="bg-muted">
                   <tr>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       المنتج
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       الكود
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       المستودع
                     </th>
                   </tr>

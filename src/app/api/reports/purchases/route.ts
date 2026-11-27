@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission } from "@/lib/rbac";
+import { parseStartOfDay, parseEndOfDay } from "@/lib/date-utils";
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("reports", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const startDate = searchParams.get("startDate");
@@ -21,12 +19,12 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const endDateObj = new Date(endDate);
-    endDateObj.setHours(23, 59, 59, 999);
+    const startObj = parseStartOfDay(startDate);
+    const endDateObj = parseEndOfDay(endDate);
 
     const where: any = {
       purchaseDate: {
-        gte: new Date(startDate),
+        gte: startObj,
         lte: endDateObj,
       },
       status: { not: "CANCELLED" },
@@ -69,7 +67,7 @@ export async function GET(request: NextRequest) {
         prisma.purchaseReturn.aggregate({
           where: {
             returnDate: {
-              gte: new Date(startDate),
+              gte: startObj,
               lte: endDateObj,
             },
           },

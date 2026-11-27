@@ -1,21 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
+
+const productUnitInputSchema = z.object({
+  unitId: z.string().min(1, "معرف الوحدة مطلوب"),
+  conversionFactor: z.number().positive("معامل التحويل يجب أن يكون موجباً"),
+  sellingPrice: z.number().min(0, "سعر البيع يجب أن يكون موجباً"),
+  wholesalePrice: z.number().min(0).optional().nullable(),
+  barcode: z.string().optional().nullable(),
+  isDefault: z.boolean().default(false),
+});
 
 const productSchema = z.object({
   name: z.string().optional(),
   nameAr: z.string().min(1, "الاسم العربي مطلوب"),
   description: z.string().optional(),
   sku: z.string().min(1, "رمز المنتج مطلوب"),
-  barcode: z.string().optional(),
+  barcode: z.string().optional().nullable(),
   categoryId: z.string().min(1, "الفئة مطلوبة"),
-  brandId: z.string().optional(),
+  brandId: z.string().optional().nullable(),
   unitId: z.string().min(1, "الوحدة مطلوبة"),
   costPrice: z.number().min(0, "سعر التكلفة يجب أن يكون موجباً"),
   sellingPrice: z.number().min(0, "سعر البيع يجب أن يكون موجباً"),
-  minPrice: z.number().optional(),
+  minPrice: z.number().min(0).optional().nullable(),
   trackInventory: z.boolean().default(true),
   reorderLevel: z.number().default(0),
   reorderQuantity: z.number().default(0),
@@ -23,18 +31,18 @@ const productSchema = z.object({
   trackExpiry: z.boolean().default(false),
   trackSerial: z.boolean().default(false),
   isActive: z.boolean().default(true),
+  additionalBarcodes: z.array(z.string()).optional(),
+  productUnits: z.array(productUnitInputSchema).optional(),
 });
 
 // GET single product
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("products", "read");
+    if (error) return error;
 
     const product = await prisma.product.findUnique({
       where: { id: params.id },
@@ -48,6 +56,9 @@ export async function GET(
           },
         },
         barcodes: true,
+        productUnits: {
+          include: { unit: true },
+        },
       },
     });
 
@@ -71,24 +82,15 @@ export async function PUT(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
-
-    const hasPermission = session.user.permissions.some(
-      (p) => p.resource === "products" && p.action === "update"
-    );
-
-    if (!hasPermission) {
-      return NextResponse.json(
-        { error: "ليس لديك صلاحية لتعديل المنتجات" },
-        { status: 403 }
-      );
-    }
+    const { session, error } = await requirePermission("products", "update");
+    if (error) return error;
 
     const existingProduct = await prisma.product.findUnique({
       where: { id: params.id },
+      include: {
+        barcodes: true,
+        productUnits: true,
+      },
     });
 
     if (!existingProduct) {
@@ -112,42 +114,181 @@ export async function PUT(
       }
     }
 
-    // Check barcode uniqueness
-    if (
-      validatedData.barcode &&
-      validatedData.barcode !== existingProduct.barcode
-    ) {
-      const existingBarcode = await prisma.product.findUnique({
-        where: { barcode: validatedData.barcode },
-      });
+    const primaryBarcode = validatedData.barcode?.trim() || null;
 
-      if (existingBarcode) {
+    const additionalBarcodes =
+      validatedData.additionalBarcodes !== undefined
+        ? Array.from(
+            new Set(
+              validatedData.additionalBarcodes
+                .map((b) => b.trim())
+                .filter((b) => b.length > 0 && b !== primaryBarcode)
+            )
+          )
+        : undefined;
+
+    const normalizedUnits =
+      validatedData.productUnits !== undefined
+        ? validatedData.productUnits.map((pu) => ({
+            unitId: pu.unitId,
+            conversionFactor: pu.conversionFactor,
+            sellingPrice: pu.sellingPrice,
+            wholesalePrice: pu.wholesalePrice ?? null,
+            barcode: pu.barcode?.trim() || null,
+            isDefault: Boolean(pu.isDefault),
+          }))
+        : undefined;
+
+    if (normalizedUnits) {
+      const seenUnitIds = new Set<string>();
+      for (const pu of normalizedUnits) {
+        if (seenUnitIds.has(pu.unitId)) {
+          return NextResponse.json(
+            { error: "لا يمكن تكرار نفس الوحدة للمنتج الواحد" },
+            { status: 400 }
+          );
+        }
+        seenUnitIds.add(pu.unitId);
+      }
+    }
+
+    // Collect barcodes for internal & cross-product collision check
+    const allSubmittedBarcodes: string[] = [];
+    if (primaryBarcode) allSubmittedBarcodes.push(primaryBarcode);
+    if (additionalBarcodes) {
+      allSubmittedBarcodes.push(...additionalBarcodes);
+    } else {
+      for (const eb of existingProduct.barcodes) {
+        if (eb.barcode && !allSubmittedBarcodes.includes(eb.barcode)) {
+          allSubmittedBarcodes.push(eb.barcode);
+        }
+      }
+    }
+
+    const unitsToCheck = normalizedUnits ?? existingProduct.productUnits;
+    for (const pu of unitsToCheck) {
+      if (pu.barcode) {
+        if (allSubmittedBarcodes.includes(pu.barcode)) {
+          return NextResponse.json(
+            { error: `الباركود مكرر داخل نفس المنتج: ${pu.barcode}` },
+            { status: 400 }
+          );
+        }
+        allSubmittedBarcodes.push(pu.barcode);
+      }
+    }
+
+    if (allSubmittedBarcodes.length > 0) {
+      const [dupMain, dupExtra, dupUnit] = await Promise.all([
+        prisma.product.findFirst({
+          where: {
+            barcode: { in: allSubmittedBarcodes },
+            NOT: { id: params.id },
+          },
+          select: { barcode: true },
+        }),
+        prisma.productBarcode.findFirst({
+          where: {
+            barcode: { in: allSubmittedBarcodes },
+            NOT: { productId: params.id },
+          },
+          select: { barcode: true },
+        }),
+        prisma.productUnit.findFirst({
+          where: {
+            barcode: { in: allSubmittedBarcodes },
+            NOT: { productId: params.id },
+          },
+          select: { barcode: true },
+        }),
+      ]);
+
+      const collided = dupMain?.barcode || dupExtra?.barcode || dupUnit?.barcode;
+      if (collided) {
         return NextResponse.json(
-          { error: "الباركود موجود بالفعل" },
+          { error: `الباركود موجود بالفعل: ${collided}` },
           { status: 400 }
         );
       }
     }
 
-    const product = await prisma.product.update({
-      where: { id: params.id },
-      data: validatedData,
-      include: {
-        category: true,
-        brand: true,
-        unit: true,
-      },
+    const {
+      additionalBarcodes: _ignoredBarcodes,
+      productUnits: _ignoredUnits,
+      ...productFields
+    } = validatedData;
+
+    const product = await prisma.$transaction(async (tx) => {
+      await tx.product.update({
+        where: { id: params.id },
+        data: {
+          ...productFields,
+          name: productFields.name?.trim() || productFields.nameAr,
+          barcode: primaryBarcode,
+          brandId: productFields.brandId || null,
+          minPrice: productFields.minPrice ?? null,
+        },
+      });
+
+      if (additionalBarcodes !== undefined) {
+        await tx.productBarcode.deleteMany({
+          where: { productId: params.id },
+        });
+        if (additionalBarcodes.length > 0) {
+          await tx.productBarcode.createMany({
+            data: additionalBarcodes.map((barcode) => ({
+              productId: params.id,
+              barcode,
+              isPrimary: false,
+            })),
+          });
+        }
+      }
+
+      if (normalizedUnits !== undefined) {
+        await tx.productUnit.deleteMany({
+          where: { productId: params.id },
+        });
+        if (normalizedUnits.length > 0) {
+          await tx.productUnit.createMany({
+            data: normalizedUnits.map((pu) => ({
+              productId: params.id,
+              unitId: pu.unitId,
+              conversionFactor: pu.conversionFactor,
+              sellingPrice: pu.sellingPrice,
+              wholesalePrice: pu.wholesalePrice,
+              barcode: pu.barcode,
+              isDefault: pu.isDefault,
+            })),
+          });
+        }
+      }
+
+      return tx.product.findUniqueOrThrow({
+        where: { id: params.id },
+        include: {
+          category: true,
+          brand: true,
+          unit: true,
+          barcodes: true,
+          productUnits: {
+            include: { unit: true },
+          },
+          stock: {
+            include: { warehouse: true },
+          },
+        },
+      });
     });
 
-    // Create audit log
     await prisma.auditLog.create({
       data: {
         userId: session.user.id,
         action: "update",
         resource: "product",
         resourceId: product.id,
-        oldData: existingProduct as any,
-        newData: product as any,
+        oldData: sanitizeAuditData(existingProduct),
+        newData: sanitizeAuditData(product),
       },
     });
 
@@ -170,25 +311,12 @@ export async function PUT(
 
 // DELETE product
 export async function DELETE(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
-
-    const hasPermission = session.user.permissions.some(
-      (p) => p.resource === "products" && p.action === "delete"
-    );
-
-    if (!hasPermission) {
-      return NextResponse.json(
-        { error: "ليس لديك صلاحية لحذف المنتجات" },
-        { status: 403 }
-      );
-    }
+    const { session, error } = await requirePermission("products", "delete");
+    if (error) return error;
 
     const product = await prisma.product.findUnique({
       where: { id: params.id },
@@ -198,17 +326,34 @@ export async function DELETE(
       return NextResponse.json({ error: "المنتج غير موجود" }, { status: 404 });
     }
 
-    // Check if product has transactions
-    const hasSales = await prisma.saleItem.count({
-      where: { productId: params.id },
-    });
+    // Check if product has transactions, movements, or active stock
+    const [
+      hasSales,
+      hasPurchases,
+      hasSaleReturns,
+      hasPurchaseReturns,
+      hasMovements,
+      positiveStocks,
+    ] = await Promise.all([
+      prisma.saleItem.count({ where: { productId: params.id } }),
+      prisma.purchaseItem.count({ where: { productId: params.id } }),
+      prisma.saleReturnItem.count({ where: { productId: params.id } }),
+      prisma.purchaseReturnItem.count({ where: { productId: params.id } }),
+      prisma.stockMovement.count({ where: { productId: params.id } }),
+      prisma.stock.count({
+        where: { productId: params.id, quantity: { gt: 0 } },
+      }),
+    ]);
 
-    const hasPurchases = await prisma.purchaseItem.count({
-      where: { productId: params.id },
-    });
-
-    if (hasSales > 0 || hasPurchases > 0) {
-      // Soft delete - just deactivate
+    if (
+      hasSales > 0 ||
+      hasPurchases > 0 ||
+      hasSaleReturns > 0 ||
+      hasPurchaseReturns > 0 ||
+      hasMovements > 0 ||
+      positiveStocks > 0
+    ) {
+      // Soft delete - deactivate instead of violating foreign key constraints
       const updatedProduct = await prisma.product.update({
         where: { id: params.id },
         data: { isActive: false },
@@ -220,19 +365,22 @@ export async function DELETE(
           action: "delete",
           resource: "product",
           resourceId: product.id,
-          oldData: product as any,
+          oldData: sanitizeAuditData(product),
         },
       });
 
       return NextResponse.json({
-        message: "تم إلغاء تفعيل المنتج (لديه معاملات سابقة)",
+        message: "تم إلغاء تفعيل المنتج لوجود معاملات أو أرصدة مرتبطة به",
         product: updatedProduct,
       });
     }
 
-    // Hard delete if no transactions
-    await prisma.product.delete({
-      where: { id: params.id },
+    // Remove empty (zero-quantity) stock rows, barcodes, and units before hard deleting product
+    await prisma.$transaction(async (tx) => {
+      await tx.stock.deleteMany({ where: { productId: params.id } });
+      await tx.productBarcode.deleteMany({ where: { productId: params.id } });
+      await tx.productUnit.deleteMany({ where: { productId: params.id } });
+      await tx.product.delete({ where: { id: params.id } });
     });
 
     await prisma.auditLog.create({
@@ -241,7 +389,7 @@ export async function DELETE(
         action: "delete",
         resource: "product",
         resourceId: product.id,
-        oldData: product as any,
+        oldData: sanitizeAuditData(product),
       },
     });
 

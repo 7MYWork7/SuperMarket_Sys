@@ -1,89 +1,139 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  requirePermission,
+  requireAnyPermission,
+  hasPermission,
+  SAFE_USER_SELECT,
+  sanitizeAuditData,
+} from "@/lib/rbac";
+import { nextSequence, formatDailyDocNumber } from "@/lib/sequences";
+import { roundMoney } from "@/lib/date-utils";
 import { z } from "zod";
 
-// Schema for held cart item
 const heldCartItemSchema = z.object({
-  productId: z.string(),
-  productName: z.string(),
-  productNameAr: z.string(),
-  barcode: z.string().optional(),
+  id: z.string().optional(),
+  productId: z.string().min(1),
+  name: z.string().optional(),
+  nameAr: z.string().min(1),
+  barcode: z.string().optional().nullable(),
   quantity: z.number().positive(),
-  unitPrice: z.number().positive(),
-  discount: z.number().default(0),
-  discountPercent: z.number().default(0),
-  taxRate: z.number().default(0),
-  taxAmount: z.number().default(0),
-  total: z.number().positive(),
-  costPrice: z.number().positive(),
-  unitId: z.string(),
+  unitPrice: z.number().min(0),
+  discount: z.number().min(0).default(0),
+  discountPercent: z.number().min(0).max(100).default(0),
+  taxRate: z.number().min(0).max(100).default(0),
+  taxAmount: z.number().min(0).default(0),
+  total: z.number().min(0),
+  costPrice: z.number().min(0).default(0),
+  unitId: z.string().min(1),
+  isDecimal: z.boolean().optional(),
 });
 
-// Schema for held sale
 const heldSaleSchema = z.object({
-  customerId: z.string().optional(),
+  customerId: z.string().optional().nullable(),
+  warehouseId: z.string().optional().nullable(),
   items: z.array(heldCartItemSchema).min(1),
-  subtotal: z.number().positive(),
-  discount: z.number().default(0),
-  taxAmount: z.number().default(0),
-  total: z.number().positive(),
+  payments: z
+    .array(
+      z.object({
+        method: z.enum(["CASH", "CARD", "BANK_TRANSFER", "CREDIT"]),
+        amount: z.number().min(0),
+      })
+    )
+    .optional(),
+  subtotal: z.number().min(0),
+  discount: z.number().min(0).default(0),
+  taxAmount: z.number().min(0).default(0),
+  total: z.number().min(0),
+  notes: z.string().optional(),
 });
 
-// GET all held sales for current user
-export async function GET(request: NextRequest) {
+export async function GET(_request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("sales", "read");
+    if (error) return error;
 
-    // Note: In a real implementation, we would use a proper database model
-    // For now, we'll use a simple approach with local storage simulation
-    // In production, create a HeldSale model in Prisma
-    
-    // For demo purposes, return empty array
-    // TODO: Implement proper database storage
-    return NextResponse.json({
-      heldSales: [],
-      message: "لدعم التخزين المؤقت، يرجى استخدام localStorage في الواجهة أو إنشائ جدول HeldSale في قاعدة البيانات",
+    const heldSales = await prisma.heldSale.findMany({
+      include: {
+        customer: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            nameAr: true,
+            phone: true,
+            creditLimit: true,
+            currentBalance: true,
+          },
+        },
+        user: { select: SAFE_USER_SELECT },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
     });
+
+    return NextResponse.json({ heldSales });
   } catch (error) {
     console.error("Error fetching held sales:", error);
     return NextResponse.json(
-      { error: "فشل في جلب العمليات المؤجلة" },
+      { error: "فشل في جلب العمليات المعلقة" },
       { status: 500 }
     );
   }
 }
 
-// POST save a held sale
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("sales", "create");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = heldSaleSchema.parse(body);
 
-    // Generate a unique hold ID
-    const holdId = `HOLD-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    const seq = await nextSequence(prisma, "HOLD");
+    const holdNumber = formatDailyDocNumber("HOLD", seq);
 
-    // Note: In a real implementation, we would save to database
-    // For now, we'll use a simple approach with local storage simulation
-    // In production, create a HeldSale model in Prisma and save here
-    
-    // For demo purposes, just return the hold ID
-    // TODO: Implement proper database storage
-    return NextResponse.json({
-      success: true,
-      holdId,
-      message: "تم حفظ العملية المؤجلة",
-      note: " في الإصدار الحالي، يتم حفظ السلة في localStorage في الواجهة. لمزامنة بين الأجهزة، يرجى إنشاء جدول HeldSale في قاعدة البيانات.",
-    }, { status: 201 });
+    const heldSale = await prisma.heldSale.create({
+      data: {
+        holdNumber,
+        userId: session.user.id,
+        customerId: validatedData.customerId || null,
+        warehouseId: validatedData.warehouseId || null,
+        items: sanitizeAuditData(validatedData.items) ?? [],
+        payments: validatedData.payments
+          ? sanitizeAuditData(validatedData.payments)
+          : undefined,
+        subtotal: roundMoney(validatedData.subtotal),
+        discount: roundMoney(validatedData.discount),
+        taxAmount: roundMoney(validatedData.taxAmount),
+        total: roundMoney(validatedData.total),
+        notes: validatedData.notes,
+      },
+      include: {
+        customer: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            nameAr: true,
+            phone: true,
+            creditLimit: true,
+            currentBalance: true,
+          },
+        },
+        user: { select: SAFE_USER_SELECT },
+      },
+    });
+
+    return NextResponse.json(
+      {
+        heldSale,
+        holdId: heldSale.id,
+        holdNumber: heldSale.holdNumber,
+        message: "تم تعليق الفاتورة بنجاح",
+      },
+      { status: 201 }
+    );
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
@@ -94,42 +144,66 @@ export async function POST(request: NextRequest) {
 
     console.error("Error saving held sale:", error);
     return NextResponse.json(
-      { error: "فشل في حفظ العملية المؤجلة" },
+      { error: "فشل في تعليق العملية" },
       { status: 500 }
     );
   }
 }
 
-// DELETE a held sale
 export async function DELETE(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requireAnyPermission([
+      { resource: "sales", action: "create" },
+      { resource: "sales", action: "delete" },
+    ]);
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
+    const idParam = searchParams.get("id");
     const holdId = searchParams.get("holdId");
+    const lookup = idParam || holdId;
 
-    if (!holdId) {
+    if (!lookup) {
       return NextResponse.json(
-        { error: "معرف العملية المؤجلة مطلوب" },
+        { error: "معرف العملية المعلقة مطلوب" },
         { status: 400 }
       );
     }
 
-    // Note: In a real implementation, we would delete from database
-    // For demo purposes, just return success
-    // TODO: Implement proper database deletion
-    
+    const existing = await prisma.heldSale.findFirst({
+      where: {
+        OR: [{ id: lookup }, { holdNumber: lookup }],
+      },
+    });
+
+    if (!existing) {
+      return NextResponse.json(
+        { error: "العملية المعلقة غير موجودة" },
+        { status: 404 }
+      );
+    }
+
+    if (
+      existing.userId !== session.user.id &&
+      !hasPermission(session, "sales", "delete") &&
+      session.user.role !== "Admin"
+    ) {
+      return NextResponse.json(
+        { error: "ليس لديك صلاحية لحذف هذه العملية المعلقة" },
+        { status: 403 }
+      );
+    }
+
+    await prisma.heldSale.delete({ where: { id: existing.id } });
+
     return NextResponse.json({
       success: true,
-      message: `تم حذف العملية المؤجلة: ${holdId}`,
+      message: `تم حذف العملية المعلقة: ${existing.holdNumber}`,
     });
   } catch (error) {
     console.error("Error deleting held sale:", error);
     return NextResponse.json(
-      { error: "فشل في حذف العملية المؤجلة" },
+      { error: "فشل في حذف العملية المعلقة" },
       { status: 500 }
     );
   }

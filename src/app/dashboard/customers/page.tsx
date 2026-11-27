@@ -39,9 +39,16 @@ interface CustomersResponse {
   page: number;
   limit: number;
   totalPages: number;
+  pagination?: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
 }
 
 const emptyForm = {
+  code: "",
   name: "",
   nameAr: "",
   email: "",
@@ -80,8 +87,8 @@ export default function CustomersPage() {
       if (!res.ok) throw new Error("Failed to fetch customers");
       const data: CustomersResponse = await res.json();
       setCustomers(data.customers || []);
-      setTotalPages(data.totalPages || 1);
-      setTotalItems(data.total || 0);
+      setTotalPages(data.pagination?.totalPages || data.totalPages || 1);
+      setTotalItems(data.pagination?.total || data.total || 0);
     } catch (error) {
       toast.error("فشل في جلب بيانات العملاء");
       console.error("Error fetching customers:", error);
@@ -110,7 +117,8 @@ export default function CustomersPage() {
 
   const handleEdit = (customer: Customer) => {
     setForm({
-      name: customer.name,
+      code: customer.code || "",
+      name: customer.name || "",
       nameAr: customer.nameAr,
       email: customer.email || "",
       phone: customer.phone || "",
@@ -223,6 +231,18 @@ export default function CustomersPage() {
           </div>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-sm font-medium mb-1">
+                  كود العميل (اختياري)
+                </label>
+                <input
+                  type="text"
+                  value={form.code}
+                  onChange={(e) => setForm({ ...form, code: e.target.value })}
+                  placeholder="تلقائي إذا تُرك فارغاً"
+                  className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
               <div>
                 <label className="block text-sm font-medium mb-1">
                   الاسم بالعربي *
@@ -371,25 +391,25 @@ export default function CustomersPage() {
           <table className="w-full">
             <thead className="bg-muted">
               <tr>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الكود
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الاسم
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الهاتف
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الرصيد
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   حد الائتمان
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الحالة
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الإجراءات
                 </th>
               </tr>

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { signOut } from "next-auth/react";
 import { useTheme } from "next-themes";
+import { usePathname } from "next/navigation";
 import {
   Bell,
   Moon,
@@ -21,15 +22,43 @@ interface HeaderProps {
     username: string;
     role: string;
   };
+  onMenuClick?: () => void;
 }
 
-export default function Header({ user }: HeaderProps) {
+export default function Header({ user, onMenuClick }: HeaderProps) {
   const { theme, setTheme } = useTheme();
+  const pathname = usePathname();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadUnread = () => {
+      fetch("/api/notifications?filter=unread&limit=1")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!cancelled && data && typeof data.unreadCount === "number") {
+            setUnreadCount(data.unreadCount);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadUnread();
+    const interval = setInterval(loadUnread, 60000);
+    window.addEventListener("notifications-updated", loadUnread);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener("notifications-updated", loadUnread);
+    };
+  }, [pathname]);
 
   const handleSignOut = async () => {
     try {
@@ -67,7 +96,12 @@ export default function Header({ user }: HeaderProps) {
     <header className="sticky top-0 z-30 bg-card border-b border-border px-6 py-4">
       <div className="flex items-center justify-between">
         {/* Mobile Menu Button */}
-        <button className="lg:hidden p-2 hover:bg-accent rounded-md">
+        <button
+          type="button"
+          onClick={onMenuClick}
+          aria-label="فتح القائمة"
+          className="lg:hidden p-2 hover:bg-accent rounded-md"
+        >
           <svg
             className="w-6 h-6"
             fill="none"
@@ -94,8 +128,14 @@ export default function Header({ user }: HeaderProps) {
           <Link
             href="/dashboard/notifications"
             className="relative p-2 hover:bg-accent rounded-md transition-colors"
+            aria-label="الإشعارات"
           >
             <Bell className="w-5 h-5 text-foreground" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
           </Link>
 
           {/* Theme Switcher */}

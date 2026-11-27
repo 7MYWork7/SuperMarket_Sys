@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const customerUpdateSchema = z.object({
-  name: z.string().min(1).optional(),
+  name: z.string().optional(),
   nameAr: z.string().min(1).optional(),
-  email: z.string().email().optional().nullable(),
+  email: z.string().email().optional().nullable().or(z.literal("")),
   phone: z.string().optional().nullable(),
   address: z.string().optional().nullable(),
   taxNumber: z.string().optional().nullable(),
   creditLimit: z.number().min(0).optional(),
+  notes: z.string().optional().nullable(),
   isActive: z.boolean().optional(),
 });
 
@@ -20,10 +20,8 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("customers", "read");
+    if (error) return error;
 
     const customer = await prisma.customer.findUnique({
       where: { id: params.id },
@@ -34,6 +32,10 @@ export async function GET(
           include: { items: true, payments: true },
         },
         transactions: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        },
+        loyaltyTransactions: {
           orderBy: { createdAt: "desc" },
           take: 50,
         },
@@ -57,19 +59,28 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("customers", "update");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = customerUpdateSchema.parse(body);
 
     const oldCustomer = await prisma.customer.findUnique({ where: { id: params.id } });
+    if (!oldCustomer) {
+      return NextResponse.json({ error: "العميل غير موجود" }, { status: 404 });
+    }
+
+    const updateData: Record<string, unknown> = { ...validatedData };
+    if (typeof updateData.name === "string" && !updateData.name.trim()) {
+      delete updateData.name;
+    }
+    if (updateData.email === "") {
+      updateData.email = null;
+    }
 
     const customer = await prisma.customer.update({
       where: { id: params.id },
-      data: validatedData,
+      data: updateData,
     });
 
     await prisma.auditLog.create({
@@ -78,8 +89,8 @@ export async function PATCH(
         action: "update",
         resource: "customer",
         resourceId: customer.id,
-        oldData: oldCustomer as any,
-        newData: customer as any,
+        oldData: sanitizeAuditData(oldCustomer),
+        newData: sanitizeAuditData(customer),
       },
     });
 
@@ -98,10 +109,8 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("customers", "delete");
+    if (error) return error;
 
     const customer = await prisma.customer.findUnique({
       where: { id: params.id },
@@ -127,7 +136,7 @@ export async function DELETE(
         action: "delete",
         resource: "customer",
         resourceId: params.id,
-        oldData: customer as any,
+        oldData: sanitizeAuditData(customer),
       },
     });
 

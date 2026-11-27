@@ -16,6 +16,8 @@ interface Unit {
   id: string;
   name: string;
   nameAr: string;
+  abbreviation?: string;
+  abbreviationAr?: string;
   conversionRate: number;
   isDecimal: boolean;
   isActive: boolean;
@@ -34,6 +36,8 @@ export default function UnitsPage() {
   const [form, setForm] = useState({
     name: "",
     nameAr: "",
+    abbreviation: "",
+    abbreviationAr: "",
     conversionRate: "1",
     isDecimal: false,
     isActive: true,
@@ -58,7 +62,15 @@ export default function UnitsPage() {
   }, [session, searchTerm]);
 
   const resetForm = () => {
-    setForm({ name: "", nameAr: "", conversionRate: "1", isDecimal: false, isActive: true });
+    setForm({
+      name: "",
+      nameAr: "",
+      abbreviation: "",
+      abbreviationAr: "",
+      conversionRate: "1",
+      isDecimal: false,
+      isActive: true,
+    });
     setEditingId(null);
     setShowForm(false);
   };
@@ -101,8 +113,10 @@ export default function UnitsPage() {
 
   const handleEdit = (unit: Unit) => {
     setForm({
-      name: unit.name,
+      name: unit.name || "",
       nameAr: unit.nameAr,
+      abbreviation: unit.abbreviation || "",
+      abbreviationAr: unit.abbreviationAr || "",
       conversionRate: unit.conversionRate.toString(),
       isDecimal: unit.isDecimal,
       isActive: unit.isActive,
@@ -178,6 +192,26 @@ export default function UnitsPage() {
                 />
               </div>
               <div>
+                <label className="block text-sm font-medium mb-1">الاختصار بالعربي</label>
+                <input
+                  type="text"
+                  value={form.abbreviationAr}
+                  onChange={(e) => setForm({ ...form, abbreviationAr: e.target.value })}
+                  placeholder="مثال: كجم"
+                  className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">الاختصار بالإنجليزي</label>
+                <input
+                  type="text"
+                  value={form.abbreviation}
+                  onChange={(e) => setForm({ ...form, abbreviation: e.target.value })}
+                  placeholder="مثال: kg"
+                  className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div>
                 <label className="block text-sm font-medium mb-1">معامل التحويل</label>
                 <input
                   type="number"
@@ -248,25 +282,26 @@ export default function UnitsPage() {
         <table className="w-full">
           <thead className="bg-muted">
             <tr>
-              <th className="px-4 py-3 text-left text-sm font-semibold">الوحدة</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">الاسم الإنجليزي</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">معامل التحويل</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">النوع</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">عدد المنتجات</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">الحالة</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">الإجراءات</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">الوحدة</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">الاختصار</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">الاسم الإنجليزي</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">معامل التحويل</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">النوع</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">عدد المنتجات</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">الحالة</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">الإجراءات</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center">
+                <td colSpan={8} className="px-4 py-8 text-center">
                   <RefreshCw className="w-5 h-5 animate-spin mx-auto" />
                 </td>
               </tr>
             ) : units.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
                   لا توجد وحدات قياس
                 </td>
               </tr>
@@ -278,6 +313,9 @@ export default function UnitsPage() {
                       <Ruler className="w-4 h-4 text-muted-foreground" />
                       <span className="font-medium">{unit.nameAr}</span>
                     </div>
+                  </td>
+                  <td className="px-4 py-3 text-sm text-muted-foreground">
+                    {unit.abbreviationAr || unit.abbreviation || "-"}
                   </td>
                   <td className="px-4 py-3 text-sm">{unit.name}</td>
                   <td className="px-4 py-3 text-sm">{unit.conversionRate}</td>

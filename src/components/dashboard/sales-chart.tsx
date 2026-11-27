@@ -11,17 +11,15 @@ import {
   Legend,
 } from "recharts";
 
-const data = [
-  { name: "السبت", مبيعات: 4000, مشتريات: 2400 },
-  { name: "الأحد", مبيعات: 3000, مشتريات: 1398 },
-  { name: "الاثنين", مبيعات: 2000, مشتريات: 9800 },
-  { name: "الثلاثاء", مبيعات: 2780, مشتريات: 3908 },
-  { name: "الأربعاء", مبيعات: 1890, مشتريات: 4800 },
-  { name: "الخميس", مبيعات: 2390, مشتريات: 3800 },
-  { name: "الجمعة", مبيعات: 3490, مشتريات: 4300 },
-];
+interface SalesChartProps {
+  data: Array<{
+    name: string;
+    مبيعات: number;
+    مشتريات: number;
+  }>;
+}
 
-export default function SalesChart() {
+export default function SalesChart({ data }: SalesChartProps) {
   return (
     <div className="bg-card rounded-lg border border-border p-6">
       <h3 className="text-lg font-semibold text-foreground mb-4">

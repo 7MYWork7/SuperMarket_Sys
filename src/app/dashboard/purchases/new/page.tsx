@@ -27,6 +27,12 @@ interface Warehouse {
   code: string;
 }
 
+interface ProductUnitOption {
+  unitId: string;
+  conversionFactor: number;
+  unit: { id: string; nameAr: string; abbreviationAr: string };
+}
+
 interface Product {
   id: string;
   nameAr: string;
@@ -34,8 +40,16 @@ interface Product {
   sku: string;
   costPrice: number;
   taxRate: number;
+  trackExpiry?: boolean;
   unitId: string;
   unit: { id: string; nameAr: string; abbreviationAr: string };
+  productUnits?: ProductUnitOption[];
+}
+
+interface RowUnitOption {
+  id: string;
+  nameAr: string;
+  factor: number;
 }
 
 interface PurchaseItemRow {
@@ -45,10 +59,15 @@ interface PurchaseItemRow {
   sku: string;
   unitId: string;
   unitName: string;
+  availableUnits: RowUnitOption[];
+  baseCostPrice: number;
   quantity: number;
   unitCost: number;
   discount: number;
   taxRate: number;
+  trackExpiry: boolean;
+  batchNumber: string;
+  expiryDate: string;
 }
 
 const PAYMENT_METHODS = [
@@ -122,6 +141,16 @@ export default function NewPurchasePage() {
   }, [productSearch, fetchProducts]);
 
   const handleAddProduct = (product: Product, rowIndex: number) => {
+    const baseCost = decimalToNumber(product.costPrice);
+    const availableUnits: RowUnitOption[] = [
+      { id: product.unitId, nameAr: product.unit.nameAr, factor: 1 },
+      ...(product.productUnits || []).map((pu) => ({
+        id: pu.unitId,
+        nameAr: pu.unit.nameAr,
+        factor: decimalToNumber(pu.conversionFactor) || 1,
+      })),
+    ];
+
     setItems((prev) =>
       prev.map((item, i) =>
         i === rowIndex
@@ -132,8 +161,11 @@ export default function NewPurchasePage() {
               sku: product.sku,
               unitId: product.unitId,
               unitName: product.unit.nameAr,
-              unitCost: decimalToNumber(product.costPrice),
+              availableUnits,
+              baseCostPrice: baseCost,
+              unitCost: baseCost,
               taxRate: decimalToNumber(product.taxRate),
+              trackExpiry: Boolean(product.trackExpiry),
             }
           : item
       )
@@ -153,10 +185,15 @@ export default function NewPurchasePage() {
         sku: "",
         unitId: "",
         unitName: "",
+        availableUnits: [],
+        baseCostPrice: 0,
         quantity: 1,
         unitCost: 0,
         discount: 0,
         taxRate: 0,
+        trackExpiry: false,
+        batchNumber: "",
+        expiryDate: "",
       },
     ]);
   };
@@ -174,6 +211,22 @@ export default function NewPurchasePage() {
       prev.map((item, i) =>
         i === index ? { ...item, [field]: value } : item
       )
+    );
+  };
+
+  const handleUnitChange = (index: number, nextUnitId: string) => {
+    setItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== index) return item;
+        const chosen = item.availableUnits.find((u) => u.id === nextUnitId);
+        if (!chosen) return item;
+        return {
+          ...item,
+          unitId: chosen.id,
+          unitName: chosen.nameAr,
+          unitCost: Number((item.baseCostPrice * chosen.factor).toFixed(2)),
+        };
+      })
     );
   };
 
@@ -225,6 +278,8 @@ export default function NewPurchasePage() {
             unitCost: item.unitCost,
             discount: item.discount,
             taxRate: item.taxRate,
+            batchNumber: item.batchNumber.trim() || undefined,
+            expiryDate: item.expiryDate || undefined,
           })),
           paymentMethod,
           amountPaid,
@@ -271,7 +326,7 @@ export default function NewPurchasePage() {
               إضافة مشتريات جديدة
             </h1>
             <p className="text-muted-foreground">
-              إنشاء فاتورة مشتريات جديدة
+              إنشاء فاتورة مشتريات وتسجيل التشغيلات وتواريخ الصلاحية
             </p>
           </div>
         </div>
@@ -352,38 +407,42 @@ export default function NewPurchasePage() {
           <table className="w-full">
             <thead className="bg-muted">
               <tr>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
-                  #
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-3 py-3 text-right text-sm font-semibold">#</th>
+                <th className="px-3 py-3 text-right text-sm font-semibold">
                   المنتج
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-3 py-3 text-right text-sm font-semibold">
                   الوحدة
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-3 py-3 text-right text-sm font-semibold">
                   الكمية
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-3 py-3 text-right text-sm font-semibold">
                   سعر الوحدة
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-3 py-3 text-right text-sm font-semibold">
                   الخصم
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-3 py-3 text-right text-sm font-semibold">
                   الضريبة %
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-3 py-3 text-right text-sm font-semibold">
+                  رقم التشغيلة
+                </th>
+                <th className="px-3 py-3 text-right text-sm font-semibold">
+                  تاريخ الصلاحية
+                </th>
+                <th className="px-3 py-3 text-right text-sm font-semibold">
                   الإجمالي
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold"></th>
+                <th className="px-3 py-3 text-right text-sm font-semibold"></th>
               </tr>
             </thead>
             <tbody>
               {items.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={11}
                     className="px-4 py-8 text-center text-muted-foreground"
                   >
                     لم تتم إضافة منتجات بعد. اضغط &quot;إضافة منتج&quot; للبدء
@@ -402,14 +461,19 @@ export default function NewPurchasePage() {
                       key={item.id}
                       className="border-t hover:bg-muted/50 transition-colors"
                     >
-                      <td className="px-4 py-3 text-sm text-muted-foreground">
+                      <td className="px-3 py-3 text-sm text-muted-foreground">
                         {index + 1}
                       </td>
-                      <td className="px-4 py-3 relative">
+                      <td className="px-3 py-3 relative min-w-[200px]">
                         {item.productId ? (
                           <div>
                             <p className="font-medium text-sm">
                               {item.productName}
+                              {item.trackExpiry && (
+                                <span className="mr-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                                  صلاحية
+                                </span>
+                              )}
                             </p>
                             <p className="text-xs text-muted-foreground">
                               {item.sku}
@@ -417,7 +481,7 @@ export default function NewPurchasePage() {
                           </div>
                         ) : (
                           <div className="relative">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                            <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                             <input
                               type="text"
                               placeholder="بحث عن منتج..."
@@ -432,7 +496,7 @@ export default function NewPurchasePage() {
                                 setProductSearch(e.target.value);
                                 setShowProductDropdown(true);
                               }}
-                              className="w-full pl-10 pr-4 py-1.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                              className="w-full pr-9 pl-3 py-1.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                             />
                             {showProductDropdown &&
                               dropdownRowIndex === index &&
@@ -441,9 +505,8 @@ export default function NewPurchasePage() {
                                   {products.map((p) => (
                                     <button
                                       key={p.id}
-                                      onClick={() =>
-                                        handleAddProduct(p, index)
-                                      }
+                                      type="button"
+                                      onClick={() => handleAddProduct(p, index)}
                                       className="w-full text-right px-4 py-2 hover:bg-muted transition-colors"
                                     >
                                       <p className="text-sm font-medium">
@@ -459,8 +522,26 @@ export default function NewPurchasePage() {
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-sm">{item.unitName || "-"}</td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3 text-sm">
+                        {item.availableUnits.length > 1 ? (
+                          <select
+                            value={item.unitId}
+                            onChange={(e) =>
+                              handleUnitChange(index, e.target.value)
+                            }
+                            className="px-2 py-1.5 border rounded-lg text-sm"
+                          >
+                            {item.availableUnits.map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.nameAr}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          item.unitName || "-"
+                        )}
+                      </td>
+                      <td className="px-3 py-3">
                         <input
                           type="number"
                           min="0"
@@ -473,10 +554,10 @@ export default function NewPurchasePage() {
                               parseFloat(e.target.value) || 0
                             )
                           }
-                          className="w-20 px-2 py-1.5 border rounded-lg text-sm text-left focus:outline-none focus:ring-2 focus:ring-primary"
+                          className="w-20 px-2 py-1.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                         />
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         <input
                           type="number"
                           min="0"
@@ -489,10 +570,10 @@ export default function NewPurchasePage() {
                               parseFloat(e.target.value) || 0
                             )
                           }
-                          className="w-24 px-2 py-1.5 border rounded-lg text-sm text-left focus:outline-none focus:ring-2 focus:ring-primary"
+                          className="w-24 px-2 py-1.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                         />
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         <input
                           type="number"
                           min="0"
@@ -505,10 +586,10 @@ export default function NewPurchasePage() {
                               parseFloat(e.target.value) || 0
                             )
                           }
-                          className="w-20 px-2 py-1.5 border rounded-lg text-sm text-left focus:outline-none focus:ring-2 focus:ring-primary"
+                          className="w-20 px-2 py-1.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                         />
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         <input
                           type="number"
                           min="0"
@@ -522,13 +603,38 @@ export default function NewPurchasePage() {
                               parseFloat(e.target.value) || 0
                             )
                           }
-                          className="w-16 px-2 py-1.5 border rounded-lg text-sm text-left focus:outline-none focus:ring-2 focus:ring-primary"
+                          className="w-16 px-2 py-1.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                         />
                       </td>
-                      <td className="px-4 py-3 font-medium text-sm">
+                      <td className="px-3 py-3">
+                        <input
+                          type="text"
+                          value={item.batchNumber}
+                          onChange={(e) =>
+                            updateItem(index, "batchNumber", e.target.value)
+                          }
+                          placeholder="تلقائي"
+                          className="w-28 px-2 py-1.5 border rounded-lg text-xs font-mono"
+                        />
+                      </td>
+                      <td className="px-3 py-3">
+                        <input
+                          type="date"
+                          value={item.expiryDate}
+                          onChange={(e) =>
+                            updateItem(index, "expiryDate", e.target.value)
+                          }
+                          className={`px-2 py-1.5 border rounded-lg text-xs ${
+                            item.trackExpiry && !item.expiryDate
+                              ? "border-amber-400 bg-amber-50/40"
+                              : ""
+                          }`}
+                        />
+                      </td>
+                      <td className="px-3 py-3 font-medium text-sm">
                         {formatCurrency(lineTotal)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         <button
                           onClick={() => removeItemRow(index)}
                           className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
@@ -575,7 +681,7 @@ export default function NewPurchasePage() {
                 onChange={(e) =>
                   setShippingCost(parseFloat(e.target.value) || 0)
                 }
-                className="w-28 px-2 py-1 border rounded-lg text-sm text-left focus:outline-none focus:ring-2 focus:ring-primary"
+                className="w-28 px-2 py-1 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
             <div className="flex justify-between font-bold text-lg border-t pt-3">

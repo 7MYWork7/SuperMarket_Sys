@@ -1,15 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission } from "@/lib/rbac";
+import {
+  getLocalDateString,
+  parseStartOfDay,
+  parseEndOfDay,
+} from "@/lib/date-utils";
 
 // GET sales report
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("reports", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const startDate = searchParams.get("startDate");
@@ -24,13 +26,10 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const endDateObj = new Date(endDate);
-    endDateObj.setHours(23, 59, 59, 999);
-
     const where: any = {
       saleDate: {
-        gte: new Date(startDate),
-        lte: endDateObj,
+        gte: parseStartOfDay(startDate),
+        lte: parseEndOfDay(endDate),
       },
       status: "COMPLETED",
     };
@@ -111,10 +110,10 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    // Group by day
+    // Group by local day
     const dailySales: { [key: string]: number } = {};
     sales.forEach((sale) => {
-      const date = new Date(sale.saleDate).toISOString().split("T")[0];
+      const date = getLocalDateString(new Date(sale.saleDate));
       dailySales[date] = (dailySales[date] || 0) + Number(sale.total);
     });
 

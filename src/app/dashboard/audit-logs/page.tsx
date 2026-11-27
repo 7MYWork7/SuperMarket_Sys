@@ -55,7 +55,7 @@ const RESOURCE_LABELS: Record<string, string> = {
   income: "دخل",
   warehouse: "مستودع",
   settings: "إعدادات",
-  cashRegister: "صرفة",
+  cashRegister: "صندوق نقدية",
   stock: "مخزون",
 };
 
@@ -289,22 +289,22 @@ export default function AuditLogsPage() {
           <table className="w-full">
             <thead className="bg-muted">
               <tr>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   التاريخ والوقت
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   المستخدم
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الإجراء
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الكيان
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   معرف المورد
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   التفاصيل
                 </th>
               </tr>

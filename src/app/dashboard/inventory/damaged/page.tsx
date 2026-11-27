@@ -304,13 +304,13 @@ export default function DamagedPage() {
         <table className="w-full">
           <thead className="bg-muted">
             <tr>
-              <th className="px-4 py-3 text-left text-sm font-semibold">التاريخ</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">النوع</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">المنتج</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">المستودع</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">الكمية</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">السبب</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">المستخدم</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">التاريخ</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">النوع</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">المنتج</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">المستودع</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">الكمية</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">السبب</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">المستخدم</th>
             </tr>
           </thead>
           <tbody>

@@ -2,8 +2,9 @@ import { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import Sidebar from "@/components/layout/sidebar";
-import Header from "@/components/layout/header";
+import { getSystemSettings } from "@/lib/settings";
+import { configureCurrency } from "@/lib/utils";
+import DashboardShell from "@/components/layout/dashboard-shell";
 
 export default async function DashboardLayout({
   children,
@@ -12,17 +13,16 @@ export default async function DashboardLayout({
 }) {
   const session = await getServerSession(authOptions);
 
-  if (!session) {
+  if (!session || session.user.isActive === false) {
     redirect("/login");
   }
 
+  const settings = await getSystemSettings();
+  configureCurrency(settings.currency, settings.currencySymbol);
+
   return (
-    <div className="min-h-screen bg-background">
-      <Sidebar />
-      <div className="lg:mr-64">
-        <Header user={session.user} />
-        <main className="p-6">{children}</main>
-      </div>
-    </div>
+    <DashboardShell user={session.user} initialSettings={settings}>
+      {children}
+    </DashboardShell>
   );
 }

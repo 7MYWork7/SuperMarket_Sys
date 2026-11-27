@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
-const unitSchema = z.object({
-  name: z.string().min(1).optional(),
+const unitUpdateSchema = z.object({
+  name: z.string().optional(),
   nameAr: z.string().min(1).optional(),
-  abbreviation: z.string().min(1).optional(),
-  abbreviationAr: z.string().min(1).optional(),
+  abbreviation: z.string().optional(),
+  abbreviationAr: z.string().optional(),
   conversionRate: z.number().positive().optional(),
   isDecimal: z.boolean().optional(),
   isActive: z.boolean().optional(),
@@ -19,10 +18,8 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("units", "read");
+    if (error) return error;
 
     const unit = await prisma.unit.findUnique({
       where: { id: params.id },
@@ -30,13 +27,19 @@ export async function GET(
     });
 
     if (!unit) {
-      return NextResponse.json({ error: "وحدة القياس غير موجودة" }, { status: 404 });
+      return NextResponse.json(
+        { error: "وحدة القياس غير موجودة" },
+        { status: 404 }
+      );
     }
 
     return NextResponse.json(unit);
   } catch (error) {
     console.error("Error fetching unit:", error);
-    return NextResponse.json({ error: "فشل في جلب وحدة القياس" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل في جلب وحدة القياس" },
+      { status: 500 }
+    );
   }
 }
 
@@ -45,19 +48,52 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("units", "update");
+    if (error) return error;
 
     const body = await request.json();
-    const validatedData = unitSchema.parse(body);
+    const validatedData = unitUpdateSchema.parse(body);
 
-    const oldUnit = await prisma.unit.findUnique({ where: { id: params.id } });
+    const oldUnit = await prisma.unit.findUnique({
+      where: { id: params.id },
+    });
+    if (!oldUnit) {
+      return NextResponse.json(
+        { error: "وحدة القياس غير موجودة" },
+        { status: 404 }
+      );
+    }
+
+    const updateData: Record<string, unknown> = { ...validatedData };
+    if (typeof updateData.name === "string" && !updateData.name.trim()) {
+      delete updateData.name;
+    } else if (typeof updateData.name === "string") {
+      updateData.name = updateData.name.trim();
+      if (updateData.name !== oldUnit.name) {
+        const dup = await prisma.unit.findUnique({
+          where: { name: updateData.name as string },
+        });
+        if (dup) {
+          return NextResponse.json(
+            { error: "اسم الوحدة الإنجليزي مستخدم بالفعل" },
+            { status: 400 }
+          );
+        }
+      }
+    }
+    if (typeof updateData.abbreviation === "string" && !updateData.abbreviation.trim()) {
+      delete updateData.abbreviation;
+    }
+    if (
+      typeof updateData.abbreviationAr === "string" &&
+      !updateData.abbreviationAr.trim()
+    ) {
+      delete updateData.abbreviationAr;
+    }
 
     const unit = await prisma.unit.update({
       where: { id: params.id },
-      data: validatedData,
+      data: updateData,
     });
 
     await prisma.auditLog.create({
@@ -66,8 +102,8 @@ export async function PATCH(
         action: "update",
         resource: "unit",
         resourceId: unit.id,
-        oldData: oldUnit as any,
-        newData: unit as any,
+        oldData: sanitizeAuditData(oldUnit),
+        newData: sanitizeAuditData(unit),
       },
     });
 
@@ -80,7 +116,10 @@ export async function PATCH(
       );
     }
     console.error("Error updating unit:", error);
-    return NextResponse.json({ error: "فشل في تحديث وحدة القياس" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل في تحديث وحدة القياس" },
+      { status: 500 }
+    );
   }
 }
 
@@ -89,10 +128,8 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("units", "delete");
+    if (error) return error;
 
     const unit = await prisma.unit.findUnique({
       where: { id: params.id },
@@ -100,7 +137,10 @@ export async function DELETE(
     });
 
     if (!unit) {
-      return NextResponse.json({ error: "وحدة القياس غير موجودة" }, { status: 404 });
+      return NextResponse.json(
+        { error: "وحدة القياس غير موجودة" },
+        { status: 404 }
+      );
     }
 
     if (unit._count.products > 0) {
@@ -118,13 +158,16 @@ export async function DELETE(
         action: "delete",
         resource: "unit",
         resourceId: params.id,
-        oldData: unit as any,
+        oldData: sanitizeAuditData(unit),
       },
     });
 
     return NextResponse.json({ message: "تم حذف وحدة القياس بنجاح" });
   } catch (error) {
     console.error("Error deleting unit:", error);
-    return NextResponse.json({ error: "فشل في حذف وحدة القياس" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل في حذف وحدة القياس" },
+      { status: 500 }
+    );
   }
 }

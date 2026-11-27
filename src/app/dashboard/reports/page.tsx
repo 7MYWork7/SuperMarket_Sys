@@ -7,6 +7,11 @@ import {
   Package,
   Users,
   Truck,
+  ShoppingBag,
+  CalendarClock,
+  UserCheck,
+  FileSpreadsheet,
+  ArchiveX,
 } from "lucide-react";
 
 const reports = [
@@ -18,8 +23,15 @@ const reports = [
     color: "bg-blue-100 text-blue-600",
   },
   {
+    title: "تقرير المشتريات",
+    description: "تحليل المشتريات والموردين والدفعات والمستحقات",
+    href: "/dashboard/reports/purchases",
+    icon: ShoppingBag,
+    color: "bg-indigo-100 text-indigo-600",
+  },
+  {
     title: "تقرير الأرباح",
-    description: "تحليل الإيرادات والتكاليف والأرباح حسب التصنيف",
+    description: "تحليل الإيرادات والتكاليف وصافي الأرباح حسب التصنيف",
     href: "/dashboard/reports/profit",
     icon: TrendingUp,
     color: "bg-green-100 text-green-600",
@@ -32,8 +44,36 @@ const reports = [
     color: "bg-orange-100 text-orange-600",
   },
   {
+    title: "تقرير قرب انتهاء الصلاحية",
+    description: "متابعة التشغيلات المنتهية والقريبة من الانتهاء وشطبها فوراً",
+    href: "/dashboard/reports/expiry",
+    icon: CalendarClock,
+    color: "bg-red-100 text-red-600",
+  },
+  {
+    title: "تقرير أداء الكاشير وساعات الذروة",
+    description: "مبيعات كل موظف، الورديات، الفروقات، وتوزيع المبيعات بالساعة",
+    href: "/dashboard/reports/cashiers",
+    icon: UserCheck,
+    color: "bg-emerald-100 text-emerald-600",
+  },
+  {
+    title: "كارت الصنف التفصيلي",
+    description: "سجل الحركات التاريخي والرصيد التراكمي وتشغيلات الصنف",
+    href: "/dashboard/reports/product-card",
+    icon: FileSpreadsheet,
+    color: "bg-amber-100 text-amber-700",
+  },
+  {
+    title: "تقرير الأصناف الراكدة",
+    description: "تحديد المنتجات بطيئة الحركة وحساب رأس المال المجمد بها",
+    href: "/dashboard/reports/stagnant",
+    icon: ArchiveX,
+    color: "bg-rose-100 text-rose-600",
+  },
+  {
     title: "تقرير العملاء",
-    description: "أفضل العملاء والأرصدة وأحجام المشتريات",
+    description: "أفضل العملاء والأرصدة ونقاط الولاء وأحجام المشتريات",
     href: "/dashboard/reports/customers",
     icon: Users,
     color: "bg-purple-100 text-purple-600",
@@ -51,9 +91,9 @@ export default function ReportsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">التقارير</h1>
+        <h1 className="text-2xl font-bold text-foreground">مركز التقارير</h1>
         <p className="text-muted-foreground">
-          عرض جميع التقارير المتاحة للسوبر ماركت
+          عرض جميع التقارير التشغيلية والمالية والتحليلية للسوبر ماركت
         </p>
       </div>
 

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const roleSchema = z.object({
@@ -13,10 +12,8 @@ const roleSchema = z.object({
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("roles", "read");
+    if (error) return error;
 
     const roles = await prisma.role.findMany({
       include: {
@@ -39,20 +36,32 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("roles", "create");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = roleSchema.parse(body);
 
+    const uniqueName =
+      validatedData.name?.trim() ||
+      `role-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+
+    const existing = await prisma.role.findUnique({
+      where: { name: uniqueName },
+    });
+    if (existing) {
+      return NextResponse.json(
+        { error: "اسم الدور مستخدم بالفعل" },
+        { status: 400 }
+      );
+    }
+
     const role = await prisma.role.create({
       data: {
-        name: validatedData.name || "",
-        nameAr: validatedData.nameAr,
+        name: uniqueName,
+        nameAr: validatedData.nameAr.trim(),
         description: validatedData.description,
-        permissions: validatedData.permissionIds
+        permissions: validatedData.permissionIds?.length
           ? {
               create: validatedData.permissionIds.map((permissionId) => ({
                 permissionId,
@@ -73,7 +82,7 @@ export async function POST(request: NextRequest) {
         action: "create",
         resource: "role",
         resourceId: role.id,
-        newData: role as any,
+        newData: sanitizeAuditData(role),
       },
     });
 

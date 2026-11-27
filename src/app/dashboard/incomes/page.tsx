@@ -11,8 +11,11 @@ import {
   ChevronRight,
   X,
   DollarSign,
+  Edit2,
+  Trash2,
 } from "lucide-react";
 import { formatCurrency, decimalToNumber, formatDateTime } from "@/lib/utils";
+import { getLocalDateString } from "@/lib/date-utils";
 
 interface IncomeCategory {
   id: string;
@@ -28,6 +31,7 @@ interface Income {
   descriptionAr: string;
   paymentMethod: string;
   reference?: string;
+  notes?: string;
   incomeDate: string;
   category: {
     id: string;
@@ -47,6 +51,12 @@ interface IncomesResponse {
   page: number;
   limit: number;
   totalPages: number;
+  pagination?: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
 }
 
 const PAYMENT_METHODS: Record<string, string> = {
@@ -57,16 +67,16 @@ const PAYMENT_METHODS: Record<string, string> = {
   MIXED: "مختلط",
 };
 
-const emptyForm = {
+const getEmptyForm = () => ({
   amount: "",
   description: "",
   descriptionAr: "",
   categoryId: "",
-  incomeDate: new Date().toISOString().split("T")[0],
+  incomeDate: getLocalDateString(),
   paymentMethod: "CASH",
   reference: "",
   notes: "",
-};
+});
 
 export default function IncomesPage() {
   const { data: session } = useSession();
@@ -78,8 +88,12 @@ export default function IncomesPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [form, setForm] = useState(emptyForm);
+  const [form, setForm] = useState(getEmptyForm);
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [categoryForm, setCategoryForm] = useState({ nameAr: "", name: "" });
+  const [isSubmittingCategory, setIsSubmittingCategory] = useState(false);
   const itemsPerPage = 20;
 
   const fetchIncomes = async () => {
@@ -94,8 +108,8 @@ export default function IncomesPage() {
       if (!res.ok) throw new Error("Failed to fetch incomes");
       const data: IncomesResponse = await res.json();
       setIncomes(data.incomes || []);
-      setTotalPages(data.totalPages || 1);
-      setTotalItems(data.total || 0);
+      setTotalPages(data.pagination?.totalPages || data.totalPages || 1);
+      setTotalItems(data.pagination?.total || data.total || 0);
     } catch (error) {
       toast.error("فشل في جلب بيانات الإيرادات");
       console.error("Error fetching incomes:", error);
@@ -123,8 +137,72 @@ export default function IncomesPage() {
   }, [session, currentPage, categoryFilter]);
 
   const resetForm = () => {
-    setForm(emptyForm);
+    setForm(getEmptyForm());
+    setEditingId(null);
     setShowForm(false);
+  };
+
+  const handleEdit = (income: Income) => {
+    setForm({
+      amount: String(decimalToNumber(income.amount)),
+      description: income.description || "",
+      descriptionAr: income.descriptionAr,
+      categoryId: income.category.id,
+      incomeDate: getLocalDateString(new Date(income.incomeDate)),
+      paymentMethod: income.paymentMethod,
+      reference: income.reference || "",
+      notes: income.notes || "",
+    });
+    setEditingId(income.id);
+    setShowForm(true);
+  };
+
+  const handleDelete = async (income: Income) => {
+    if (!confirm(`هل أنت متأكد من حذف "${income.descriptionAr}"؟`)) return;
+    try {
+      const res = await fetch(`/api/incomes/${income.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error);
+      }
+      toast.success("تم حذف الإيراد بنجاح");
+      fetchIncomes();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "فشل في حذف الإيراد");
+    }
+  };
+
+  const handleCategorySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!categoryForm.nameAr.trim()) {
+      toast.error("يرجى إدخال اسم التصنيف بالعربي");
+      return;
+    }
+    setIsSubmittingCategory(true);
+    try {
+      const res = await fetch("/api/incomes/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nameAr: categoryForm.nameAr.trim(),
+          name: categoryForm.name.trim() || undefined,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error);
+      }
+      toast.success("تم إضافة تصنيف الإيراد بنجاح");
+      setCategoryForm({ nameAr: "", name: "" });
+      setShowCategoryModal(false);
+      fetchCategories();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "فشل في إضافة التصنيف");
+    } finally {
+      setIsSubmittingCategory(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -141,8 +219,11 @@ export default function IncomesPage() {
         amount: parseFloat(form.amount),
       };
 
-      const res = await fetch("/api/incomes", {
-        method: "POST",
+      const url = editingId ? `/api/incomes/${editingId}` : "/api/incomes";
+      const method = editingId ? "PATCH" : "POST";
+
+      const res = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
@@ -152,7 +233,7 @@ export default function IncomesPage() {
         throw new Error(err.error);
       }
 
-      toast.success("تم إضافة الإيراد بنجاح");
+      toast.success(editingId ? "تم تحديث الإيراد بنجاح" : "تم إضافة الإيراد بنجاح");
       resetForm();
       fetchIncomes();
     } catch (err) {
@@ -183,6 +264,13 @@ export default function IncomesPage() {
             تحديث
           </button>
           <button
+            onClick={() => setShowCategoryModal(true)}
+            className="flex items-center gap-2 px-4 py-2 border rounded-lg hover:bg-muted transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            تصنيف جديد
+          </button>
+          <button
             onClick={() => {
               resetForm();
               setShowForm(!showForm);
@@ -194,6 +282,59 @@ export default function IncomesPage() {
           </button>
         </div>
       </div>
+
+      {showCategoryModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-card rounded-xl p-6 shadow-sm border w-full max-w-md mx-4">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold">إضافة تصنيف إيراد جديد</h2>
+              <button
+                onClick={() => setShowCategoryModal(false)}
+                className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCategorySubmit} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium mb-1">اسم التصنيف بالعربي *</label>
+                <input
+                  type="text"
+                  value={categoryForm.nameAr}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, nameAr: e.target.value })}
+                  className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">الاسم بالإنجليزي (اختياري)</label>
+                <input
+                  type="text"
+                  value={categoryForm.name}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
+                  className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={isSubmittingCategory}
+                  className="px-6 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {isSubmittingCategory ? "جاري الحفظ..." : "إضافة التصنيف"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCategoryModal(false)}
+                  className="px-6 py-2 border rounded-lg hover:bg-muted"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="bg-card rounded-xl p-6 shadow-sm">
@@ -216,7 +357,9 @@ export default function IncomesPage() {
       {showForm && (
         <div className="bg-card rounded-xl p-6 shadow-sm border">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-semibold">إضافة إيراد جديد</h2>
+            <h2 className="text-lg font-semibold">
+              {editingId ? "تعديل الإيراد" : "إضافة إيراد جديد"}
+            </h2>
             <button
               onClick={resetForm}
               className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
@@ -393,30 +536,33 @@ export default function IncomesPage() {
           <table className="w-full">
             <thead className="bg-muted">
               <tr>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   التاريخ
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الوصف
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   التصنيف
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   طريقة الدفع
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   المبلغ
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   المستخدم
+                </th>
+                <th className="px-4 py-3 text-right text-sm font-semibold">
+                  الإجراءات
                 </th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center">
+                  <td colSpan={7} className="px-4 py-8 text-center">
                     <div className="flex items-center justify-center gap-2">
                       <RefreshCw className="w-5 h-5 animate-spin" />
                       جاري التحميل...
@@ -426,7 +572,7 @@ export default function IncomesPage() {
               ) : incomes.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="px-4 py-8 text-center text-muted-foreground"
                   >
                     لا توجد إيرادات لعرضها
@@ -465,6 +611,24 @@ export default function IncomesPage() {
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
                       {income.user.fullName}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => handleEdit(income)}
+                          className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
+                          title="تعديل"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(income)}
+                          className="p-2 text-muted-foreground hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                          title="حذف"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

@@ -1,28 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, SAFE_USER_SELECT } from "@/lib/rbac";
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("sales", "read");
+    if (error) return error;
 
     const sale = await prisma.sale.findUnique({
       where: { id: params.id },
       include: {
         customer: true,
-        user: { select: { id: true, fullName: true } },
+        warehouse: true,
+        user: { select: SAFE_USER_SELECT },
         items: {
           include: {
             product: {
               include: { category: true, unit: true },
             },
+            unit: true,
           },
         },
         payments: true,

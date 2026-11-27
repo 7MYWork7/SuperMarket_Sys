@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const warehouseSchema = z.object({
@@ -17,10 +16,8 @@ const warehouseSchema = z.object({
 // GET all warehouses with stock summary
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("warehouses", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const includeInactive = searchParams.get("includeInactive") === "true";
@@ -68,10 +65,8 @@ export async function GET(request: NextRequest) {
 // POST create warehouse
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("warehouses", "create");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = warehouseSchema.parse(body);
@@ -104,7 +99,7 @@ export async function POST(request: NextRequest) {
         action: "create",
         resource: "warehouse",
         resourceId: warehouse.id,
-        newData: warehouse as any,
+        newData: sanitizeAuditData(warehouse),
       },
     });
 

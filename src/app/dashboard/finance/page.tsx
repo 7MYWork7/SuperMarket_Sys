@@ -14,6 +14,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { formatCurrency, decimalToNumber } from "@/lib/utils";
+import { getLocalDateString } from "@/lib/date-utils";
 
 interface FinanceSummary {
   totalExpenses: number;
@@ -41,8 +42,8 @@ export default function FinancePage() {
       const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
       const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
 
-      const startDate = firstDay.toISOString().split("T")[0];
-      const endDate = lastDay.toISOString().split("T")[0];
+      const startDate = getLocalDateString(firstDay);
+      const endDate = getLocalDateString(lastDay);
 
       const [expensesRes, incomesRes] = await Promise.all([
         fetch(`/api/expenses?limit=1000`),
@@ -131,7 +132,7 @@ export default function FinancePage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">المالية</h1>
           <p className="text-muted-foreground">
-            ملخص الحالة المالية للمוכר
+            ملخص الحالة المالية للمتجر
           </p>
         </div>
         <div className="flex items-center gap-2">

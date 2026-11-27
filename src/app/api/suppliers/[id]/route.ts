@@ -1,18 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const supplierUpdateSchema = z.object({
-  name: z.string().min(1).optional(),
+  name: z.string().optional(),
   nameAr: z.string().min(1).optional(),
-  email: z.string().email().optional().nullable(),
+  email: z.string().email().optional().nullable().or(z.literal("")),
   phone: z.string().optional().nullable(),
   address: z.string().optional().nullable(),
   taxNumber: z.string().optional().nullable(),
-  contactPerson: z.string().optional().nullable(),
-  paymentTerms: z.number().min(0).optional(),
+  notes: z.string().optional().nullable(),
   isActive: z.boolean().optional(),
 });
 
@@ -21,10 +19,8 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("suppliers", "read");
+    if (error) return error;
 
     const supplier = await prisma.supplier.findUnique({
       where: { id: params.id },
@@ -58,19 +54,28 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("suppliers", "update");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = supplierUpdateSchema.parse(body);
 
     const oldSupplier = await prisma.supplier.findUnique({ where: { id: params.id } });
+    if (!oldSupplier) {
+      return NextResponse.json({ error: "المورد غير موجود" }, { status: 404 });
+    }
+
+    const updateData: Record<string, unknown> = { ...validatedData };
+    if (typeof updateData.name === "string" && !updateData.name.trim()) {
+      delete updateData.name;
+    }
+    if (updateData.email === "") {
+      updateData.email = null;
+    }
 
     const supplier = await prisma.supplier.update({
       where: { id: params.id },
-      data: validatedData,
+      data: updateData,
     });
 
     await prisma.auditLog.create({
@@ -79,8 +84,8 @@ export async function PATCH(
         action: "update",
         resource: "supplier",
         resourceId: supplier.id,
-        oldData: oldSupplier as any,
-        newData: supplier as any,
+        oldData: sanitizeAuditData(oldSupplier),
+        newData: sanitizeAuditData(supplier),
       },
     });
 
@@ -99,10 +104,8 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("suppliers", "delete");
+    if (error) return error;
 
     const supplier = await prisma.supplier.findUnique({
       where: { id: params.id },
@@ -128,7 +131,7 @@ export async function DELETE(
         action: "delete",
         resource: "supplier",
         resourceId: params.id,
-        oldData: supplier as any,
+        oldData: sanitizeAuditData(supplier),
       },
     });
 

@@ -1,28 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  requirePermission,
+  SAFE_USER_SELECT,
+  sanitizeAuditData,
+} from "@/lib/rbac";
+import { roundMoney, roundQty } from "@/lib/date-utils";
+import { deductStockBatchesFEFO } from "@/lib/inventory-batches";
+import { checkLowStockNotifications } from "@/lib/notifications";
 import { z } from "zod";
 
 const damagedSchema = z.object({
-  productId: z.string(),
-  warehouseId: z.string(),
+  productId: z.string().min(1),
+  warehouseId: z.string().min(1),
   quantity: z.number().positive("الكمية يجب أن تكون موجبة"),
   type: z.enum(["DAMAGE", "EXPIRED"]),
+  batchId: z.string().optional(),
   reason: z.string().optional(),
   notes: z.string().optional(),
 });
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("inventory", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "50");
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+    const limit = Math.max(1, parseInt(searchParams.get("limit") || "50", 10));
     const type = searchParams.get("type");
     const skip = (page - 1) * limit;
 
@@ -38,7 +43,7 @@ export async function GET(request: NextRequest) {
             include: { category: true, unit: true },
           },
           warehouse: true,
-          user: { select: { id: true, fullName: true } },
+          user: { select: SAFE_USER_SELECT },
         },
         orderBy: { createdAt: "desc" },
         skip,
@@ -53,7 +58,7 @@ export async function GET(request: NextRequest) {
         total,
         page,
         limit,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.max(1, Math.ceil(total / limit)),
       },
     });
   } catch (error) {
@@ -67,16 +72,44 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("inventory", "update");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = damagedSchema.parse(body);
+    const qty = roundQty(validatedData.quantity);
 
     const result = await prisma.$transaction(async (tx) => {
-      const stock = await tx.stock.findUnique({
+      const decResult = await tx.stock.updateMany({
+        where: {
+          productId: validatedData.productId,
+          warehouseId: validatedData.warehouseId,
+          availableQuantity: { gte: qty },
+        },
+        data: {
+          quantity: { decrement: qty },
+          availableQuantity: { decrement: qty },
+        },
+      });
+
+      if (decResult.count === 0) {
+        const existing = await tx.stock.findUnique({
+          where: {
+            productId_warehouseId: {
+              productId: validatedData.productId,
+              warehouseId: validatedData.warehouseId,
+            },
+          },
+        });
+        if (!existing) {
+          throw new Error("المخزون غير موجود");
+        }
+        throw new Error(
+          `الكمية المتاحة (${Number(existing.availableQuantity)}) غير كافية`
+        );
+      }
+
+      const stockAfter = await tx.stock.findUniqueOrThrow({
         where: {
           productId_warehouseId: {
             productId: validatedData.productId,
@@ -85,56 +118,52 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      if (!stock) {
-        throw new Error("المخزون غير موجود");
-      }
+      const deductedBatches = await deductStockBatchesFEFO(
+        tx,
+        stockAfter.id,
+        qty,
+        validatedData.batchId
+      );
 
-      const availableQty = Number(stock.availableQuantity);
-      if (availableQty < validatedData.quantity) {
-        throw new Error(
-          `الكمية المتاحة (${availableQty}) غير كافية`
-        );
-      }
-
-      const product = await tx.product.findUnique({
-        where: { id: validatedData.productId },
-      });
-
-      const currentQty = Number(stock.quantity);
-      const newQty = currentQty - validatedData.quantity;
-      const unitCost = Number(stock.avgCost);
+      const newQty = Number(stockAfter.quantity);
+      const currentQty = roundQty(newQty + qty);
+      const unitCost = Number(stockAfter.avgCost);
 
       await tx.stock.update({
-        where: { id: stock.id },
+        where: { id: stockAfter.id },
         data: {
-          quantity: newQty,
-          availableQuantity: availableQty - validatedData.quantity,
-          totalValue: newQty * unitCost,
+          totalValue: roundMoney(Math.max(0, newQty) * unitCost),
         },
       });
 
       const movementType = validatedData.type as "DAMAGE" | "EXPIRED";
       const typeLabel = movementType === "DAMAGE" ? "تلف" : "انتهاء صلاحية";
+      const batchSuffix =
+        deductedBatches.length > 0
+          ? ` - تشغيلة: ${deductedBatches
+              .map((b) => b.batchNumber || b.batchId)
+              .join(", ")}`
+          : "";
 
       const movement = await tx.stockMovement.create({
         data: {
           productId: validatedData.productId,
           warehouseId: validatedData.warehouseId,
           movementType,
-          quantity: -validatedData.quantity,
+          quantity: -qty,
           quantityBefore: currentQty,
           quantityAfter: newQty,
           unitCost,
-          totalCost: unitCost * validatedData.quantity,
+          totalCost: roundMoney(unitCost * qty),
           referenceType: movementType.toLowerCase(),
           referenceId: `${movementType === "DAMAGE" ? "DMG" : "EXP"}-${Date.now()}`,
-          notes: `${typeLabel}${validatedData.reason ? ` - ${validatedData.reason}` : ""}${validatedData.notes ? ` - ${validatedData.notes}` : ""}`,
+          notes: `${typeLabel}${validatedData.reason ? ` - ${validatedData.reason}` : ""}${validatedData.notes ? ` - ${validatedData.notes}` : ""}${batchSuffix}`,
           userId: session.user.id,
         },
         include: {
           product: true,
           warehouse: true,
-          user: true,
+          user: { select: SAFE_USER_SELECT },
         },
       });
 
@@ -147,9 +176,14 @@ export async function POST(request: NextRequest) {
         action: "create",
         resource: "stock_damage",
         resourceId: result.id,
-        newData: result as any,
+        newData: sanitizeAuditData(result),
       },
     });
+
+    await checkLowStockNotifications(
+      [validatedData.productId],
+      validatedData.warehouseId
+    );
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
@@ -160,9 +194,10 @@ export async function POST(request: NextRequest) {
       );
     }
     console.error("Error recording damaged item:", error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "فشل في تسجيل التالف" },
-      { status: 500 }
-    );
+    const msg =
+      error instanceof Error ? error.message : "فشل في تسجيل التالف";
+    const status =
+      msg.includes("غير موجود") || msg.includes("غير كافية") ? 400 : 500;
+    return NextResponse.json({ error: msg }, { status });
   }
 }

@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const roleUpdateSchema = z.object({
-  name: z.string().min(1).optional(),
+  name: z.string().optional(),
   nameAr: z.string().min(1).optional(),
   description: z.string().optional().nullable(),
   permissionIds: z.array(z.string()).optional(),
@@ -16,10 +15,8 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("roles", "read");
+    if (error) return error;
 
     const role = await prisma.role.findUnique({
       where: { id: params.id },
@@ -49,10 +46,8 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("roles", "update");
+    if (error) return error;
 
     const role = await prisma.role.findUnique({ where: { id: params.id } });
     if (!role) {
@@ -66,26 +61,49 @@ export async function PATCH(
     const body = await request.json();
     const validatedData = roleUpdateSchema.parse(body);
 
-    // Update permissions if provided
-    if (validatedData.permissionIds) {
-      await prisma.rolePermission.deleteMany({ where: { roleId: params.id } });
-      await prisma.rolePermission.createMany({
-        data: validatedData.permissionIds.map((permissionId) => ({
-          roleId: params.id,
-          permissionId,
-        })),
-      });
+    const { permissionIds, ...rawFields } = validatedData;
+    const updateFields: Record<string, unknown> = { ...rawFields };
+    if (typeof updateFields.name === "string" && !updateFields.name.trim()) {
+      delete updateFields.name;
+    } else if (typeof updateFields.name === "string") {
+      updateFields.name = updateFields.name.trim();
+      if (updateFields.name !== role.name) {
+        const dup = await prisma.role.findUnique({
+          where: { name: updateFields.name as string },
+        });
+        if (dup) {
+          return NextResponse.json(
+            { error: "اسم الدور مستخدم بالفعل" },
+            { status: 400 }
+          );
+        }
+      }
     }
 
-    const { permissionIds, ...updateFields } = validatedData;
-    const updatedRole = await prisma.role.update({
-      where: { id: params.id },
-      data: updateFields,
-      include: {
-        permissions: {
-          select: { permission: { select: { resource: true, action: true } } },
+    const updatedRole = await prisma.$transaction(async (tx) => {
+      if (permissionIds !== undefined) {
+        await tx.rolePermission.deleteMany({ where: { roleId: params.id } });
+        if (permissionIds.length > 0) {
+          await tx.rolePermission.createMany({
+            data: permissionIds.map((permissionId) => ({
+              roleId: params.id,
+              permissionId,
+            })),
+          });
+        }
+      }
+
+      return tx.role.update({
+        where: { id: params.id },
+        data: updateFields,
+        include: {
+          permissions: {
+            select: {
+              permission: { select: { id: true, resource: true, action: true } },
+            },
+          },
         },
-      },
+      });
     });
 
     await prisma.auditLog.create({
@@ -94,8 +112,8 @@ export async function PATCH(
         action: "update",
         resource: "role",
         resourceId: params.id,
-        oldData: role as any,
-        newData: updatedRole as any,
+        oldData: sanitizeAuditData(role),
+        newData: sanitizeAuditData(updatedRole),
       },
     });
 
@@ -114,10 +132,8 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("roles", "delete");
+    if (error) return error;
 
     const role = await prisma.role.findUnique({
       where: { id: params.id },
@@ -148,7 +164,7 @@ export async function DELETE(
         action: "delete",
         resource: "role",
         resourceId: params.id,
-        oldData: role as any,
+        oldData: sanitizeAuditData(role),
       },
     });
 

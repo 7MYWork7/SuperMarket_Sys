@@ -14,6 +14,10 @@ import {
   Wallet,
   Percent,
   Banknote,
+  RotateCcw,
+  Receipt,
+  Coins,
+  AlertTriangle,
 } from "lucide-react";
 import {
   PieChart,
@@ -29,16 +33,23 @@ import {
   exportToExcel,
   exportToPDF,
 } from "@/lib/utils";
+import { getLocalDateString } from "@/lib/date-utils";
 
 interface ProfitData {
   summary: {
     totalRevenue: number;
+    grossSalesExTax?: number;
+    totalReturns?: number;
+    totalTaxCollected?: number;
     totalCost: number;
     grossProfit: number;
+    totalIncome?: number;
     totalExpenses: number;
+    totalDamageLoss?: number;
     netProfit: number;
     profitMargin: string;
     totalSales: number;
+    totalReturnCount?: number;
   };
   profitByCategory: {
     categoryName: string;
@@ -61,8 +72,8 @@ function getDefaultDateRange() {
   const now = new Date();
   const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
   return {
-    start: firstDay.toISOString().split("T")[0],
-    end: now.toISOString().split("T")[0],
+    start: getLocalDateString(firstDay),
+    end: getLocalDateString(now),
   };
 }
 
@@ -185,13 +196,41 @@ export default function ProfitReportPage() {
             <div className="bg-card rounded-xl p-6 shadow-sm">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-muted-foreground">الإيرادات</p>
+                  <p className="text-sm text-muted-foreground">
+                    صافي الإيرادات (بدون الضريبة)
+                  </p>
                   <p className="text-2xl font-bold text-foreground">
                     {formatCurrency(decimalToNumber(data.summary.totalRevenue))}
                   </p>
                 </div>
                 <div className="p-3 bg-blue-100 rounded-lg">
                   <DollarSign className="w-6 h-6 text-blue-600" />
+                </div>
+              </div>
+            </div>
+            <div className="bg-card rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-muted-foreground">مرتجعات المبيعات</p>
+                  <p className="text-2xl font-bold text-red-600">
+                    {formatCurrency(decimalToNumber(data.summary.totalReturns ?? 0))}
+                  </p>
+                </div>
+                <div className="p-3 bg-red-100 rounded-lg">
+                  <RotateCcw className="w-6 h-6 text-red-600" />
+                </div>
+              </div>
+            </div>
+            <div className="bg-card rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-muted-foreground">الضريبة المحصلة</p>
+                  <p className="text-2xl font-bold text-slate-700">
+                    {formatCurrency(decimalToNumber(data.summary.totalTaxCollected ?? 0))}
+                  </p>
+                </div>
+                <div className="p-3 bg-slate-100 rounded-lg">
+                  <Receipt className="w-6 h-6 text-slate-600" />
                 </div>
               </div>
             </div>
@@ -224,6 +263,19 @@ export default function ProfitReportPage() {
             <div className="bg-card rounded-xl p-6 shadow-sm">
               <div className="flex items-center justify-between">
                 <div>
+                  <p className="text-sm text-muted-foreground">الإيرادات الإضافية</p>
+                  <p className="text-2xl font-bold text-emerald-600">
+                    {formatCurrency(decimalToNumber(data.summary.totalIncome ?? 0))}
+                  </p>
+                </div>
+                <div className="p-3 bg-emerald-100 rounded-lg">
+                  <Coins className="w-6 h-6 text-emerald-600" />
+                </div>
+              </div>
+            </div>
+            <div className="bg-card rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between">
+                <div>
                   <p className="text-sm text-muted-foreground">المصروفات</p>
                   <p className="text-2xl font-bold text-orange-600">
                     {formatCurrency(decimalToNumber(data.summary.totalExpenses))}
@@ -231,6 +283,19 @@ export default function ProfitReportPage() {
                 </div>
                 <div className="p-3 bg-orange-100 rounded-lg">
                   <Wallet className="w-6 h-6 text-orange-600" />
+                </div>
+              </div>
+            </div>
+            <div className="bg-card rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-muted-foreground">خسائر التوالف</p>
+                  <p className="text-2xl font-bold text-amber-600">
+                    {formatCurrency(decimalToNumber(data.summary.totalDamageLoss ?? 0))}
+                  </p>
+                </div>
+                <div className="p-3 bg-amber-100 rounded-lg">
+                  <AlertTriangle className="w-6 h-6 text-amber-600" />
                 </div>
               </div>
             </div>

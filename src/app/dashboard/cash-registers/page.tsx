@@ -10,6 +10,21 @@ interface Warehouse {
   id: string;
   nameAr: string;
   code: string;
+  isDefault?: boolean;
+}
+
+interface ShiftSummary {
+  openingBalance: number;
+  totalSales: number;
+  cashSales: number;
+  cardSales: number;
+  bankSales: number;
+  creditSales: number;
+  totalReturns: number;
+  cashReturns: number;
+  cashExpenses: number;
+  cashIncomes: number;
+  expectedCash: number;
 }
 
 interface CashRegister {
@@ -17,6 +32,8 @@ interface CashRegister {
   registerNumber: string;
   name: string;
   nameAr: string;
+  warehouseId?: string | null;
+  warehouse?: Warehouse | null;
   userId: string;
   openedAt: string;
   closedAt?: string;
@@ -45,6 +62,9 @@ export default function CashRegistersPage() {
   const [showOpenForm, setShowOpenForm] = useState(false);
   const [showCloseForm, setShowCloseForm] = useState(false);
   const [closingRegisterId, setClosingRegisterId] = useState("");
+  const [closingRegister, setClosingRegister] = useState<CashRegister | null>(null);
+  const [closingSummary, setClosingSummary] = useState<ShiftSummary | null>(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [openForm, setOpenForm] = useState({ warehouseId: "", openingBalance: "", name: "" });
   const [closeForm, setCloseForm] = useState({ closingBalance: "", actualCash: "", notes: "" });
@@ -55,7 +75,7 @@ export default function CashRegistersPage() {
       const res = await fetch("/api/cash-registers");
       if (!res.ok) throw new Error("Failed to fetch registers");
       const data = await res.json();
-      setRegisters(data.registers || []);
+      setRegisters(data.registers || data.cashRegisters || []);
     } catch {
       toast.error("فشل في جلب بيانات صناديق النقد");
     } finally {
@@ -68,7 +88,14 @@ export default function CashRegistersPage() {
       const res = await fetch("/api/warehouses");
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
-      setWarehouses(data.warehouses || []);
+      const list: Warehouse[] = data.warehouses || [];
+      setWarehouses(list);
+      const defaultWh = list.find((w) => w.isDefault) || list[0];
+      if (defaultWh) {
+        setOpenForm((prev) =>
+          prev.warehouseId ? prev : { ...prev, warehouseId: defaultWh.id }
+        );
+      }
     } catch {
       console.error("Error fetching warehouses");
     }
@@ -80,14 +107,19 @@ export default function CashRegistersPage() {
 
   const handleOpen = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!openForm.warehouseId || !openForm.openingBalance) {
-      toast.error("يرجى ملء جميع الحقول المطلوبة");
+    if (!openForm.openingBalance) {
+      toast.error("يرجى إدخال الرصيد الافتتاحي");
       return;
     }
     setIsSubmitting(true);
     try {
+      const defaultWhId =
+        openForm.warehouseId ||
+        warehouses.find((w) => w.isDefault)?.id ||
+        warehouses[0]?.id ||
+        undefined;
       const body = {
-        warehouseId: openForm.warehouseId,
+        warehouseId: defaultWhId,
         openingBalance: parseFloat(openForm.openingBalance),
         name: openForm.name || `صندوق ${new Date().toLocaleDateString("ar-EG")}`,
       };
@@ -99,31 +131,62 @@ export default function CashRegistersPage() {
       if (!res.ok) { const err = await res.json(); throw new Error(err.error); }
       toast.success("تم فتح الصندوق بنجاح");
       setShowOpenForm(false);
-      setOpenForm({ warehouseId: "", openingBalance: "", name: "" });
+      setOpenForm({
+        warehouseId: defaultWhId || "",
+        openingBalance: "",
+        name: "",
+      });
       fetchRegisters();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "فشل في فتح الصندوق");
     } finally { setIsSubmitting(false); }
   };
 
-  const handleStartClose = (register: CashRegister) => {
+  const handleStartClose = async (register: CashRegister) => {
     setClosingRegisterId(register.id);
+    setClosingRegister(register);
+    setClosingSummary(null);
     setCloseForm({ closingBalance: "", actualCash: "", notes: "" });
     setShowCloseForm(true);
+    setLoadingSummary(true);
+    try {
+      const res = await fetch(`/api/cash-registers/${register.id}`);
+      if (res.ok) {
+        const data = await res.json();
+        const summary: ShiftSummary | undefined = data.summary;
+        if (summary) {
+          setClosingSummary(summary);
+          setCloseForm((prev) => ({
+            ...prev,
+            actualCash: String(summary.expectedCash),
+            closingBalance: String(summary.expectedCash),
+          }));
+        }
+      }
+    } catch {
+      toast.error("تعذر جلب ملخص الوردية");
+    } finally {
+      setLoadingSummary(false);
+    }
   };
 
   const handleClose = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!closeForm.closingBalance || !closeForm.actualCash) {
-      toast.error("يرجى ملء جميع الحقول المطلوبة");
+    if (closeForm.actualCash === "") {
+      toast.error("يرجى إدخال النقد الفعلي");
       return;
     }
     setIsSubmitting(true);
     try {
+      const actualCash = parseFloat(closeForm.actualCash);
+      const closingBalance =
+        closeForm.closingBalance !== ""
+          ? parseFloat(closeForm.closingBalance)
+          : actualCash;
       const body = {
-        closingBalance: parseFloat(closeForm.closingBalance),
-        actualCash: parseFloat(closeForm.actualCash),
-        notes: closeForm.notes,
+        closingBalance,
+        actualCash,
+        notes: closeForm.notes || undefined,
       };
       const res = await fetch(`/api/cash-registers/${closingRegisterId}`, {
         method: "PATCH",
@@ -134,6 +197,8 @@ export default function CashRegistersPage() {
       toast.success("تم إغلاق الصندوق بنجاح");
       setShowCloseForm(false);
       setClosingRegisterId("");
+      setClosingRegister(null);
+      setClosingSummary(null);
       fetchRegisters();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "فشل في إغلاق الصندوق");
@@ -171,9 +236,9 @@ export default function CashRegistersPage() {
             </div>
             <form onSubmit={handleOpen} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1">المستودع *</label>
-                <select value={openForm.warehouseId} onChange={(e) => setOpenForm({ ...openForm, warehouseId: e.target.value })} className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" required>
-                  <option value="">اختر المستودع</option>
+                <label className="block text-sm font-medium mb-1">المستودع</label>
+                <select value={openForm.warehouseId} onChange={(e) => setOpenForm({ ...openForm, warehouseId: e.target.value })} className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary">
+                  <option value="">المستودع الافتراضي</option>
                   {warehouses.map((w) => (<option key={w.id} value={w.id}>{w.nameAr}</option>))}
                 </select>
               </div>
@@ -197,25 +262,116 @@ export default function CashRegistersPage() {
       )}
 
       {showCloseForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-card rounded-xl p-6 shadow-sm border w-full max-w-md mx-4">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-card rounded-xl p-6 shadow-sm border w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold">إغلاق الصندوق</h2>
+              <div>
+                <h2 className="text-lg font-semibold">إغلاق الصندوق</h2>
+                {closingRegister && (
+                  <p className="text-xs text-muted-foreground">
+                    {closingRegister.nameAr || closingRegister.registerNumber}
+                  </p>
+                )}
+              </div>
               <button onClick={() => setShowCloseForm(false)} className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {loadingSummary ? (
+              <div className="py-6 text-center text-sm text-muted-foreground flex items-center justify-center gap-2">
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                جاري حساب ملخص الوردية...
+              </div>
+            ) : closingSummary ? (
+              <div className="bg-muted/50 border rounded-lg p-4 mb-4 space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">الرصيد الافتتاحي:</span>
+                  <span>{formatCurrency(closingSummary.openingBalance)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">المبيعات النقدية:</span>
+                  <span className="text-green-600">+ {formatCurrency(closingSummary.cashSales)}</span>
+                </div>
+                {closingSummary.cardSales + closingSummary.bankSales + closingSummary.creditSales > 0 && (
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>مبيعات غير نقدية (بطاقة/بنك/آجل):</span>
+                    <span>
+                      {formatCurrency(
+                        closingSummary.cardSales +
+                          closingSummary.bankSales +
+                          closingSummary.creditSales
+                      )}
+                    </span>
+                  </div>
+                )}
+                {closingSummary.cashIncomes > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">إيرادات نقدية:</span>
+                    <span className="text-green-600">+ {formatCurrency(closingSummary.cashIncomes)}</span>
+                  </div>
+                )}
+                {closingSummary.cashReturns > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">مرتجعات نقدية:</span>
+                    <span className="text-red-600">- {formatCurrency(closingSummary.cashReturns)}</span>
+                  </div>
+                )}
+                {closingSummary.cashExpenses > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">مصروفات نقدية:</span>
+                    <span className="text-red-600">- {formatCurrency(closingSummary.cashExpenses)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between font-bold text-base border-t pt-2">
+                  <span>النقد المتوقع في الصندوق:</span>
+                  <span className="text-primary">{formatCurrency(closingSummary.expectedCash)}</span>
+                </div>
+                {closeForm.actualCash !== "" && (
+                  <div className="flex justify-between font-medium pt-1">
+                    <span>الفرق (الفعلي - المتوقع):</span>
+                    <span
+                      className={
+                        (parseFloat(closeForm.actualCash) || 0) - closingSummary.expectedCash < 0
+                          ? "text-red-600"
+                          : (parseFloat(closeForm.actualCash) || 0) - closingSummary.expectedCash > 0
+                            ? "text-blue-600"
+                            : "text-green-600"
+                      }
+                    >
+                      {formatCurrency(
+                        Math.round(
+                          ((parseFloat(closeForm.actualCash) || 0) - closingSummary.expectedCash) *
+                            100
+                        ) / 100
+                      )}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ) : null}
+
             <form onSubmit={handleClose} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1">الرصيد الإغلاقي *</label>
-                <input type="number" step="0.01" min="0" value={closeForm.closingBalance} onChange={(e) => setCloseForm({ ...closeForm, closingBalance: e.target.value })} className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" required />
+                <label className="block text-sm font-medium mb-1">النقد الفعلي المعدود *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={closeForm.actualCash}
+                  onChange={(e) =>
+                    setCloseForm({
+                      ...closeForm,
+                      actualCash: e.target.value,
+                      closingBalance: e.target.value,
+                    })
+                  }
+                  className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                  required
+                />
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">النقد الفعلي *</label>
-                <input type="number" step="0.01" min="0" value={closeForm.actualCash} onChange={(e) => setCloseForm({ ...closeForm, actualCash: e.target.value })} className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" required />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">ملاحظات</label>
+                <label className="block text-sm font-medium mb-1">ملاحظات الإغلاق</label>
                 <textarea value={closeForm.notes} onChange={(e) => setCloseForm({ ...closeForm, notes: e.target.value })} className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" rows={2} />
               </div>
               <div className="flex items-center gap-2">
@@ -247,7 +403,10 @@ export default function CashRegistersPage() {
                     <div className="p-2 bg-green-100 rounded-lg"><Unlock className="w-5 h-5 text-green-600" /></div>
                     <div>
                       <h3 className="font-semibold">{reg.nameAr || reg.registerNumber}</h3>
-                      <p className="text-xs text-muted-foreground">{reg.registerNumber}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {reg.registerNumber}
+                        {reg.warehouse?.nameAr ? ` • ${reg.warehouse.nameAr}` : ""}
+                      </p>
                     </div>
                   </div>
                   <span className="px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-700">مفتوح</span>
@@ -281,14 +440,14 @@ export default function CashRegistersPage() {
               <table className="w-full">
                 <thead className="bg-muted">
                   <tr>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">رقم الصندوق</th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">الاسم</th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">المستخدم</th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">الافتتاحي</th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">الإغلاقي</th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">المبيعات</th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">الفروق</th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">التاريخ</th>
+                    <th className="px-4 py-3 text-right text-sm font-semibold">رقم الصندوق</th>
+                    <th className="px-4 py-3 text-right text-sm font-semibold">الاسم</th>
+                    <th className="px-4 py-3 text-right text-sm font-semibold">المستخدم</th>
+                    <th className="px-4 py-3 text-right text-sm font-semibold">الافتتاحي</th>
+                    <th className="px-4 py-3 text-right text-sm font-semibold">الإغلاقي</th>
+                    <th className="px-4 py-3 text-right text-sm font-semibold">المبيعات</th>
+                    <th className="px-4 py-3 text-right text-sm font-semibold">الفروق</th>
+                    <th className="px-4 py-3 text-right text-sm font-semibold">التاريخ</th>
                   </tr>
                 </thead>
                 <tbody>

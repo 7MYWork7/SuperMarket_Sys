@@ -321,22 +321,22 @@ export default function SalesReturnsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border">
-                  <th className="p-3 text-left font-semibold text-muted-foreground">
+                  <th className="p-3 text-right font-semibold text-muted-foreground">
                     المنتج
                   </th>
-                  <th className="p-3 text-left font-semibold text-muted-foreground">
+                  <th className="p-3 text-right font-semibold text-muted-foreground">
                     الوحدة
                   </th>
-                  <th className="p-3 text-left font-semibold text-muted-foreground">
+                  <th className="p-3 text-right font-semibold text-muted-foreground">
                     الكمية الأصلية
                   </th>
-                  <th className="p-3 text-left font-semibold text-muted-foreground">
+                  <th className="p-3 text-right font-semibold text-muted-foreground">
                     الكمية المراد إرجاعها
                   </th>
-                  <th className="p-3 text-left font-semibold text-muted-foreground">
+                  <th className="p-3 text-right font-semibold text-muted-foreground">
                     السعر
                   </th>
-                  <th className="p-3 text-left font-semibold text-muted-foreground">
+                  <th className="p-3 text-right font-semibold text-muted-foreground">
                     الإجمالي
                   </th>
                 </tr>

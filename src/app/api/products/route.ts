@@ -1,21 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
+import { roundMoney, roundQty } from "@/lib/date-utils";
 import { z } from "zod";
+
+const productUnitInputSchema = z.object({
+  unitId: z.string().min(1, "معرف الوحدة مطلوب"),
+  conversionFactor: z.number().positive("معامل التحويل يجب أن يكون موجباً"),
+  sellingPrice: z.number().min(0, "سعر البيع يجب أن يكون موجباً"),
+  wholesalePrice: z.number().min(0).optional().nullable(),
+  barcode: z.string().optional().nullable(),
+  isDefault: z.boolean().default(false),
+});
 
 const productSchema = z.object({
   name: z.string().optional(),
   nameAr: z.string().min(1, "الاسم العربي مطلوب"),
   description: z.string().optional(),
   sku: z.string().min(1, "رمز المنتج مطلوب"),
-  barcode: z.string().optional(),
+  barcode: z.string().optional().nullable(),
   categoryId: z.string().min(1, "الفئة مطلوبة"),
-  brandId: z.string().optional(),
+  brandId: z.string().optional().nullable(),
   unitId: z.string().min(1, "الوحدة مطلوبة"),
   costPrice: z.number().min(0, "سعر التكلفة يجب أن يكون موجباً"),
   sellingPrice: z.number().min(0, "سعر البيع يجب أن يكون موجباً"),
-  minPrice: z.number().optional(),
+  minPrice: z.number().min(0).optional().nullable(),
   trackInventory: z.boolean().default(true),
   reorderLevel: z.number().default(0),
   reorderQuantity: z.number().default(0),
@@ -23,26 +32,28 @@ const productSchema = z.object({
   trackExpiry: z.boolean().default(false),
   trackSerial: z.boolean().default(false),
   isActive: z.boolean().default(true),
+  initialStock: z.number().min(0).optional(),
+  warehouseId: z.string().optional(),
+  additionalBarcodes: z.array(z.string()).optional(),
+  productUnits: z.array(productUnitInputSchema).optional(),
 });
 
 // GET all products
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("products", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "20");
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+    const limit = Math.max(1, parseInt(searchParams.get("limit") || "20", 10));
     const search = searchParams.get("search") || "";
     const categoryId = searchParams.get("categoryId");
     const isActive = searchParams.get("isActive");
 
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: Record<string, unknown> = {};
 
     if (search) {
       where.OR = [
@@ -50,6 +61,16 @@ export async function GET(request: NextRequest) {
         { nameAr: { contains: search, mode: "insensitive" } },
         { sku: { contains: search, mode: "insensitive" } },
         { barcode: { contains: search, mode: "insensitive" } },
+        {
+          barcodes: {
+            some: { barcode: { contains: search, mode: "insensitive" } },
+          },
+        },
+        {
+          productUnits: {
+            some: { barcode: { contains: search, mode: "insensitive" } },
+          },
+        },
       ];
     }
 
@@ -68,6 +89,10 @@ export async function GET(request: NextRequest) {
           category: true,
           brand: true,
           unit: true,
+          barcodes: true,
+          productUnits: {
+            include: { unit: true },
+          },
           stock: {
             include: {
               warehouse: true,
@@ -102,25 +127,58 @@ export async function GET(request: NextRequest) {
 // POST create new product
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
-
-    // Check permission
-    const hasPermission = session.user.permissions.some(
-      (p) => p.resource === "products" && p.action === "create"
-    );
-
-    if (!hasPermission) {
-      return NextResponse.json(
-        { error: "ليس لديك صلاحية لإنشاء منتجات" },
-        { status: 403 }
-      );
-    }
+    const { session, error } = await requirePermission("products", "create");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = productSchema.parse(body);
+
+    const primaryBarcode = validatedData.barcode?.trim() || null;
+
+    // Normalize additional barcodes and product units
+    const additionalBarcodes = Array.from(
+      new Set(
+        (validatedData.additionalBarcodes || [])
+          .map((b) => b.trim())
+          .filter((b) => b.length > 0 && b !== primaryBarcode)
+      )
+    );
+
+    const normalizedUnits = (validatedData.productUnits || []).map((pu) => ({
+      unitId: pu.unitId,
+      conversionFactor: pu.conversionFactor,
+      sellingPrice: pu.sellingPrice,
+      wholesalePrice: pu.wholesalePrice ?? null,
+      barcode: pu.barcode?.trim() || null,
+      isDefault: Boolean(pu.isDefault),
+    }));
+
+    const seenUnitIds = new Set<string>();
+    for (const pu of normalizedUnits) {
+      if (seenUnitIds.has(pu.unitId)) {
+        return NextResponse.json(
+          { error: "لا يمكن تكرار نفس الوحدة للمنتج الواحد" },
+          { status: 400 }
+        );
+      }
+      seenUnitIds.add(pu.unitId);
+    }
+
+    // Collect all barcodes submitted for collision detection
+    const allSubmittedBarcodes: string[] = [];
+    if (primaryBarcode) allSubmittedBarcodes.push(primaryBarcode);
+    allSubmittedBarcodes.push(...additionalBarcodes);
+    for (const pu of normalizedUnits) {
+      if (pu.barcode) {
+        if (allSubmittedBarcodes.includes(pu.barcode)) {
+          return NextResponse.json(
+            { error: `الباركود مكرر داخل نفس المنتج: ${pu.barcode}` },
+            { status: 400 }
+          );
+        }
+        allSubmittedBarcodes.push(pu.barcode);
+      }
+    }
 
     // Check if SKU already exists
     const existingSKU = await prisma.product.findUnique({
@@ -134,37 +192,158 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check if barcode already exists (if provided)
-    if (validatedData.barcode) {
-      const existingBarcode = await prisma.product.findUnique({
-        where: { barcode: validatedData.barcode },
-      });
+    if (allSubmittedBarcodes.length > 0) {
+      const [dupMain, dupExtra, dupUnit] = await Promise.all([
+        prisma.product.findFirst({
+          where: { barcode: { in: allSubmittedBarcodes } },
+          select: { barcode: true },
+        }),
+        prisma.productBarcode.findFirst({
+          where: { barcode: { in: allSubmittedBarcodes } },
+          select: { barcode: true },
+        }),
+        prisma.productUnit.findFirst({
+          where: { barcode: { in: allSubmittedBarcodes } },
+          select: { barcode: true },
+        }),
+      ]);
 
-      if (existingBarcode) {
+      const collided = dupMain?.barcode || dupExtra?.barcode || dupUnit?.barcode;
+      if (collided) {
         return NextResponse.json(
-          { error: "الباركود موجود بالفعل" },
+          { error: `الباركود موجود بالفعل: ${collided}` },
           { status: 400 }
         );
       }
     }
 
-    const product = await prisma.product.create({
-      data: { ...validatedData, name: validatedData.name || "" },
-      include: {
-        category: true,
-        brand: true,
-        unit: true,
-      },
+    const {
+      initialStock,
+      warehouseId,
+      additionalBarcodes: _ignoredBarcodes,
+      productUnits: _ignoredUnits,
+      ...productData
+    } = validatedData;
+
+    const product = await prisma.$transaction(async (tx) => {
+      const created = await tx.product.create({
+        data: {
+          ...productData,
+          name: productData.name?.trim() || productData.nameAr,
+          barcode: primaryBarcode,
+          brandId: productData.brandId || null,
+          minPrice: productData.minPrice ?? null,
+        },
+      });
+
+      if (additionalBarcodes.length > 0) {
+        await tx.productBarcode.createMany({
+          data: additionalBarcodes.map((barcode) => ({
+            productId: created.id,
+            barcode,
+            isPrimary: false,
+          })),
+        });
+      }
+
+      if (normalizedUnits.length > 0) {
+        await tx.productUnit.createMany({
+          data: normalizedUnits.map((pu) => ({
+            productId: created.id,
+            unitId: pu.unitId,
+            conversionFactor: pu.conversionFactor,
+            sellingPrice: pu.sellingPrice,
+            wholesalePrice: pu.wholesalePrice,
+            barcode: pu.barcode,
+            isDefault: pu.isDefault,
+          })),
+        });
+      }
+
+      if (initialStock && initialStock > 0) {
+        let targetWarehouse = warehouseId
+          ? await tx.warehouse.findUnique({ where: { id: warehouseId } })
+          : await tx.warehouse.findFirst({
+              where: { isDefault: true, isActive: true },
+            });
+        if (!targetWarehouse) {
+          targetWarehouse = await tx.warehouse.findFirst({
+            where: { isActive: true },
+          });
+        }
+
+        if (targetWarehouse) {
+          const qty = roundQty(initialStock);
+          const avgCost = roundMoney(
+            created.costPrice ? Number(created.costPrice) : 0
+          );
+          const totalValue = roundMoney(qty * avgCost);
+
+          const stock = await tx.stock.create({
+            data: {
+              productId: created.id,
+              warehouseId: targetWarehouse.id,
+              quantity: qty,
+              reservedQuantity: 0,
+              availableQuantity: qty,
+              avgCost,
+              totalValue,
+            },
+          });
+
+          await tx.stockBatch.create({
+            data: {
+              stockId: stock.id,
+              quantity: qty,
+              costPrice: avgCost,
+            },
+          });
+
+          await tx.stockMovement.create({
+            data: {
+              productId: created.id,
+              warehouseId: targetWarehouse.id,
+              movementType: "OPENING_BALANCE",
+              quantity: qty,
+              quantityBefore: 0,
+              quantityAfter: qty,
+              unitCost: avgCost,
+              totalCost: totalValue,
+              referenceType: "opening_balance",
+              referenceId: created.id,
+              notes: "رصيد افتتاحي عند إنشاء المنتج",
+              userId: session.user.id,
+            },
+          });
+        }
+      }
+
+      return tx.product.findUniqueOrThrow({
+        where: { id: created.id },
+        include: {
+          category: true,
+          brand: true,
+          unit: true,
+          barcodes: true,
+          productUnits: {
+            include: { unit: true },
+          },
+          stock: {
+            include: {
+              warehouse: true,
+            },
+          },
+        },
+      });
     });
 
-    // Create audit log
     await prisma.auditLog.create({
       data: {
         userId: session.user.id,
         action: "create",
         resource: "product",
         resourceId: product.id,
-        newData: product as any,
+        newData: sanitizeAuditData(product),
       },
     });
 

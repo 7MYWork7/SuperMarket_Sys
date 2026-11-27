@@ -29,6 +29,7 @@ import {
   exportToExcel,
   exportToPDF,
 } from "@/lib/utils";
+import { getLocalDateString } from "@/lib/date-utils";
 
 interface PurchasesData {
   summary: {
@@ -55,8 +56,8 @@ function getDefaultDateRange() {
   const now = new Date();
   const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
   return {
-    start: firstDay.toISOString().split("T")[0],
-    end: now.toISOString().split("T")[0],
+    start: getLocalDateString(firstDay),
+    end: getLocalDateString(now),
   };
 }
 
@@ -329,22 +330,22 @@ export default function PurchasesReportPage() {
               <table className="w-full">
                 <thead className="bg-muted">
                   <tr>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       #
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       المورد
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       إجمالي المشتريات
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       المدفوع
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       المستحق
                     </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">
+                    <th className="px-4 py-3 text-right text-sm font-semibold">
                       عدد الطلبات
                     </th>
                   </tr>

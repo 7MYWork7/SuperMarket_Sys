@@ -1,24 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  requirePermission,
+  SAFE_USER_SELECT,
+  sanitizeAuditData,
+} from "@/lib/rbac";
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("purchases", "read");
+    if (error) return error;
 
     const purchase = await prisma.purchase.findUnique({
       where: { id: params.id },
       include: {
         supplier: true,
         warehouse: { select: { id: true, nameAr: true, name: true, code: true } },
-        user: { select: { id: true, fullName: true } },
+        user: { select: SAFE_USER_SELECT },
         items: {
           include: {
             product: true,
@@ -60,10 +61,8 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("purchases", "delete");
+    if (error) return error;
 
     const purchase = await prisma.purchase.findUnique({
       where: { id: params.id },
@@ -137,7 +136,7 @@ export async function DELETE(
         action: "delete",
         resource: "purchase",
         resourceId: params.id,
-        oldData: purchase as any,
+        oldData: sanitizeAuditData(purchase),
       },
     });
 

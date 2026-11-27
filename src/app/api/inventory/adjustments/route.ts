@@ -1,13 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  requirePermission,
+  SAFE_USER_SELECT,
+  sanitizeAuditData,
+} from "@/lib/rbac";
+import { roundMoney, roundQty } from "@/lib/date-utils";
+import {
+  nextSequence,
+  getDateKeySegment,
+  formatDailyDocNumber,
+} from "@/lib/sequences";
+import {
+  deductStockBatchesFEFO,
+  restoreStockBatch,
+} from "@/lib/inventory-batches";
+import { checkLowStockNotifications } from "@/lib/notifications";
 import { z } from "zod";
 
 const stockAdjustmentSchema = z.object({
-  productId: z.string(),
-  warehouseId: z.string(),
-  quantity: z.number(), // Positive for add, negative for subtract
+  productId: z.string().min(1),
+  warehouseId: z.string().min(1),
+  type: z.enum(["ADD", "DEDUCT"]).optional(),
+  quantity: z.number(),
   reason: z.string().optional(),
   notes: z.string().optional(),
 });
@@ -15,20 +30,18 @@ const stockAdjustmentSchema = z.object({
 // GET all stock adjustments
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("inventory", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const productId = searchParams.get("productId");
     const warehouseId = searchParams.get("warehouseId");
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "50");
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+    const limit = Math.max(1, parseInt(searchParams.get("limit") || "50", 10));
 
     const skip = (page - 1) * limit;
 
-    const where: any = {
+    const where: Record<string, unknown> = {
       movementType: "ADJUSTMENT",
     };
 
@@ -48,10 +61,7 @@ export async function GET(request: NextRequest) {
           },
           warehouse: true,
           user: {
-            select: {
-              id: true,
-              fullName: true,
-            },
+            select: SAFE_USER_SELECT,
           },
         },
         orderBy: { createdAt: "desc" },
@@ -67,7 +77,7 @@ export async function GET(request: NextRequest) {
         total,
         page,
         limit,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.max(1, Math.ceil(total / limit)),
       },
     });
   } catch (error) {
@@ -82,73 +92,128 @@ export async function GET(request: NextRequest) {
 // POST create stock adjustment
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("inventory", "update");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = stockAdjustmentSchema.parse(body);
 
+    const signedDelta =
+      validatedData.type === "DEDUCT"
+        ? -Math.abs(validatedData.quantity)
+        : validatedData.type === "ADD"
+          ? Math.abs(validatedData.quantity)
+          : validatedData.quantity;
+
+    if (signedDelta === 0) {
+      return NextResponse.json(
+        { error: "الكمية يجب أن لا تساوي صفراً" },
+        { status: 400 }
+      );
+    }
+
     const result = await prisma.$transaction(async (tx) => {
-      // Get current stock
-      const stock = await tx.stock.findUnique({
-        where: {
-          productId_warehouseId: {
-            productId: validatedData.productId,
-            warehouseId: validatedData.warehouseId,
-          },
-        },
-      });
-
-      if (!stock) {
-        throw new Error("المخزون غير موجود للمنتج والمستودع المحددين");
-      }
-
-      const currentQty = Number(stock.quantity);
-      const newQty = currentQty + validatedData.quantity;
-
-      if (newQty < 0) {
-        throw new Error("الكمية الناتجة لا يمكن أن تكون سالبة");
-      }
-
-      // Get product for cost calculation
       const product = await tx.product.findUnique({
         where: { id: validatedData.productId },
       });
+      if (!product) {
+        throw new Error("المنتج غير موجود");
+      }
 
-      // Update stock
-      const updatedStock = await tx.stock.update({
-        where: { id: stock.id },
-        data: {
-          quantity: newQty,
-          availableQuantity: Number(stock.availableQuantity) + validatedData.quantity,
-          // Recalculate avgCost and totalValue
-          avgCost:
-            newQty > 0
-              ? (Number(stock.avgCost) * currentQty + Number(product?.costPrice || 0)) / newQty
-              : 0,
-          totalValue:
-            newQty *
-            (newQty > 0
-              ? (Number(stock.avgCost) * currentQty + Number(product?.costPrice || 0)) / newQty
-              : 0),
-        },
-      });
+      let currentQty = 0;
+      let newQty = 0;
+      let updatedStock;
+      const unitCost = Number(product.costPrice || 0);
 
-      // Create stock movement
+      if (signedDelta < 0) {
+        const deductQty = roundQty(Math.abs(signedDelta));
+        const decResult = await tx.stock.updateMany({
+          where: {
+            productId: validatedData.productId,
+            warehouseId: validatedData.warehouseId,
+            availableQuantity: { gte: deductQty },
+          },
+          data: {
+            quantity: { decrement: deductQty },
+            availableQuantity: { decrement: deductQty },
+          },
+        });
+
+        if (decResult.count === 0) {
+          throw new Error("الكمية الناتجة لا يمكن أن تكون سالبة أو المخزون غير موجود");
+        }
+
+        const stockAfter = await tx.stock.findUniqueOrThrow({
+          where: {
+            productId_warehouseId: {
+              productId: validatedData.productId,
+              warehouseId: validatedData.warehouseId,
+            },
+          },
+        });
+
+        newQty = Number(stockAfter.quantity);
+        currentQty = roundQty(newQty + deductQty);
+        const avgCost = Number(stockAfter.avgCost);
+        await deductStockBatchesFEFO(tx, stockAfter.id, deductQty);
+        updatedStock = await tx.stock.update({
+          where: { id: stockAfter.id },
+          data: {
+            totalValue: roundMoney(Math.max(0, newQty) * avgCost),
+          },
+        });
+      } else {
+        const existingStock = await tx.stock.findUnique({
+          where: {
+            productId_warehouseId: {
+              productId: validatedData.productId,
+              warehouseId: validatedData.warehouseId,
+            },
+          },
+        });
+
+        if (!existingStock) {
+          throw new Error("المخزون غير موجود للمنتج والمستودع المحددين");
+        }
+
+        currentQty = Number(existingStock.quantity);
+        newQty = roundQty(currentQty + signedDelta);
+        const addedValue = roundMoney(signedDelta * unitCost);
+        const newTotalValue = roundMoney(
+          Number(existingStock.totalValue) + addedValue
+        );
+        const newAvgCost = newQty > 0 ? roundMoney(newTotalValue / newQty) : 0;
+
+        updatedStock = await tx.stock.update({
+          where: { id: existingStock.id },
+          data: {
+            quantity: newQty,
+            availableQuantity: roundQty(
+              Number(existingStock.availableQuantity) + signedDelta
+            ),
+            avgCost: newAvgCost,
+            totalValue: newTotalValue,
+          },
+        });
+        await restoreStockBatch(tx, existingStock.id, signedDelta, unitCost);
+      }
+
+      const dateKey = getDateKeySegment();
+      const seq = await nextSequence(tx, `ADJ-${dateKey}`);
+      const referenceId = formatDailyDocNumber("ADJ", seq);
+
       const movement = await tx.stockMovement.create({
         data: {
           productId: validatedData.productId,
           warehouseId: validatedData.warehouseId,
           movementType: "ADJUSTMENT",
-          quantity: validatedData.quantity,
+          quantity: signedDelta,
           quantityBefore: currentQty,
           quantityAfter: newQty,
-          unitCost: Number(product?.costPrice) || 0,
-          totalCost: (Number(product?.costPrice) || 0) * Math.abs(validatedData.quantity),
+          unitCost,
+          totalCost: roundMoney(unitCost * Math.abs(signedDelta)),
           referenceType: "adjustment",
-          referenceId: `ADJ-${Date.now()}`,
+          referenceId,
           notes: validatedData.reason
             ? `سبب: ${validatedData.reason}${validatedData.notes ? ` - ${validatedData.notes}` : ""}`
             : validatedData.notes,
@@ -157,23 +222,29 @@ export async function POST(request: NextRequest) {
         include: {
           product: true,
           warehouse: true,
-          user: true,
+          user: { select: SAFE_USER_SELECT },
         },
       });
 
       return { movement, updatedStock };
     });
 
-    // Create audit log
     await prisma.auditLog.create({
       data: {
         userId: session.user.id,
         action: "create",
         resource: "stock_adjustment",
         resourceId: result.movement.id,
-        newData: result as any,
+        newData: sanitizeAuditData(result),
       },
     });
+
+    if (signedDelta < 0) {
+      await checkLowStockNotifications(
+        [validatedData.productId],
+        validatedData.warehouseId
+      );
+    }
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
@@ -184,9 +255,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (error instanceof Error && (error.message.includes("المخزون") || error.message.includes("سالبة") || error.message.includes("المنتج"))) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
     console.error("Error creating stock adjustment:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "فشل في تعديل المخزون" },
+      { error: "فشل في تعديل المخزون" },
       { status: 500 }
     );
   }

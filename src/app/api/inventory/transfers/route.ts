@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const transferSchema = z.object({
@@ -14,10 +13,8 @@ const transferSchema = z.object({
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("inventory", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get("page") || "1");
@@ -65,10 +62,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("inventory", "update");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = transferSchema.parse(body);
@@ -206,7 +201,7 @@ export async function POST(request: NextRequest) {
         action: "create",
         resource: "stock_transfer",
         resourceId: result.transferRef,
-        newData: result as any,
+        newData: sanitizeAuditData(result),
       },
     });
 

@@ -1,15 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission } from "@/lib/rbac";
+import {
+  parseStartOfDay,
+  parseEndOfDay,
+  roundMoney,
+} from "@/lib/date-utils";
 
-// GET profit report
+// GET profit report (excludes tax from revenue/profit, deducts returns & damage losses, includes other income)
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("reports", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const startDate = searchParams.get("startDate");
@@ -22,115 +24,193 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const endDateObj = new Date(endDate);
-    endDateObj.setHours(23, 59, 59, 999);
-
     const dateFilter = {
-      gte: new Date(startDate),
-      lte: endDateObj,
+      gte: parseStartOfDay(startDate),
+      lte: parseEndOfDay(endDate),
     };
 
-    // Get sales data with cost
-    const sales = await prisma.sale.findMany({
-      where: {
-        saleDate: dateFilter,
-        status: "COMPLETED",
-      },
-      include: {
-        items: {
-          select: {
-            quantity: true,
-            unitPrice: true,
-            costPrice: true,
-            total: true,
+    const [sales, saleReturns, expensesAgg, incomesAgg, damageMovementsAgg] =
+      await Promise.all([
+        prisma.sale.findMany({
+          where: {
+            saleDate: dateFilter,
+            status: { in: ["COMPLETED", "RETURNED"] },
           },
-        },
-      },
-    });
-
-    // Calculate profit
-    let totalRevenue = 0;
-    let totalCost = 0;
-    let totalProfit = 0;
-
-    sales.forEach((sale) => {
-      const saleRevenue = Number(sale.total);
-      let saleCost = 0;
-
-      sale.items.forEach((item) => {
-        saleCost += Number(item.costPrice) * Number(item.quantity);
-      });
-
-      totalRevenue += saleRevenue;
-      totalCost += saleCost;
-      totalProfit += saleRevenue - saleCost;
-    });
-
-    // Get expenses
-    const expenses = await prisma.expense.aggregate({
-      where: {
-        expenseDate: dateFilter,
-      },
-      _sum: {
-        amount: true,
-      },
-    });
-
-    const totalExpenses = Number(expenses._sum.amount || 0);
-    const netProfit = totalProfit - totalExpenses;
-    const profitMargin = totalRevenue > 0 ? (totalProfit / totalRevenue) * 100 : 0;
-
-    // Get profit by product category
-    const salesWithCategories = await prisma.saleItem.findMany({
-      where: {
-        sale: {
-          saleDate: dateFilter,
-          status: "COMPLETED",
-        },
-      },
-      include: {
-        product: {
-          select: {
-            category: {
+          include: {
+            items: {
               select: {
-                id: true,
-                nameAr: true,
+                productId: true,
+                quantity: true,
+                unitPrice: true,
+                costPrice: true,
+                taxAmount: true,
+                total: true,
+                product: {
+                  select: {
+                    category: {
+                      select: { id: true, nameAr: true },
+                    },
+                  },
+                },
               },
             },
           },
-        },
-      },
-    });
+        }),
+        prisma.saleReturn.findMany({
+          where: {
+            returnDate: dateFilter,
+          },
+          include: {
+            sale: {
+              select: {
+                items: {
+                  select: {
+                    productId: true,
+                    quantity: true,
+                    costPrice: true,
+                  },
+                },
+              },
+            },
+            items: {
+              select: {
+                productId: true,
+                quantity: true,
+                unitPrice: true,
+                taxAmount: true,
+                total: true,
+                product: {
+                  select: {
+                    costPrice: true,
+                    category: {
+                      select: { id: true, nameAr: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        prisma.expense.aggregate({
+          where: { expenseDate: dateFilter },
+          _sum: { amount: true },
+        }),
+        prisma.income.aggregate({
+          where: { incomeDate: dateFilter },
+          _sum: { amount: true },
+        }),
+        prisma.stockMovement.aggregate({
+          where: {
+            movementType: { in: ["DAMAGE", "EXPIRED"] },
+            createdAt: dateFilter,
+          },
+          _sum: { totalCost: true },
+        }),
+      ]);
 
-    const profitByCategory: { [key: string]: { categoryName: string; profit: number } } = {};
+    let grossSalesExTax = 0;
+    let totalTaxCollected = 0;
+    let salesCost = 0;
 
-    salesWithCategories.forEach((item) => {
-      const categoryId = item.product.category.id;
-      const categoryName = item.product.category.nameAr;
-      const itemProfit =
-        (Number(item.unitPrice) - Number(item.costPrice)) * Number(item.quantity);
+    const profitByCategory: Record<
+      string,
+      { categoryName: string; profit: number }
+    > = {};
 
-      if (!profitByCategory[categoryId]) {
-        profitByCategory[categoryId] = {
-          categoryName,
-          profit: 0,
-        };
+    for (const sale of sales) {
+      grossSalesExTax += Math.max(
+        0,
+        Number(sale.subtotal) - Number(sale.discount)
+      );
+      totalTaxCollected += Number(sale.taxAmount);
+
+      for (const item of sale.items) {
+        const qty = Number(item.quantity);
+        const itemCost = Number(item.costPrice) * qty;
+        const itemNetRevenueExTax = Math.max(
+          0,
+          Number(item.total) - Number(item.taxAmount)
+        );
+        salesCost += itemCost;
+
+        const categoryId = item.product.category.id;
+        const categoryName = item.product.category.nameAr;
+        if (!profitByCategory[categoryId]) {
+          profitByCategory[categoryId] = { categoryName, profit: 0 };
+        }
+        profitByCategory[categoryId].profit += itemNetRevenueExTax - itemCost;
+      }
+    }
+
+    let totalReturns = 0;
+    let returnedCost = 0;
+    let returnedTax = 0;
+
+    for (const ret of saleReturns) {
+      totalReturns += Number(ret.subtotal);
+      returnedTax += Number(ret.taxAmount);
+
+      const saleCostLookup = new Map<string, number>();
+      for (const sItem of ret.sale.items) {
+        saleCostLookup.set(sItem.productId, Number(sItem.costPrice));
       }
 
-      profitByCategory[categoryId].profit += itemProfit;
-    });
+      for (const rItem of ret.items) {
+        const qty = Number(rItem.quantity);
+        const unitCost =
+          saleCostLookup.get(rItem.productId) ??
+          Number(rItem.product.costPrice);
+        const itemReturnCost = unitCost * qty;
+        const itemReturnNetExTax = Math.max(
+          0,
+          Number(rItem.total) - Number(rItem.taxAmount)
+        );
+        returnedCost += itemReturnCost;
+
+        const categoryId = rItem.product.category.id;
+        const categoryName = rItem.product.category.nameAr;
+        if (!profitByCategory[categoryId]) {
+          profitByCategory[categoryId] = { categoryName, profit: 0 };
+        }
+        profitByCategory[categoryId].profit -=
+          itemReturnNetExTax - itemReturnCost;
+      }
+    }
+
+    const totalRevenue = roundMoney(Math.max(0, grossSalesExTax - totalReturns));
+    const totalCost = roundMoney(Math.max(0, salesCost - returnedCost));
+    const grossProfit = roundMoney(totalRevenue - totalCost);
+    const totalIncome = roundMoney(Number(incomesAgg._sum.amount || 0));
+    const totalExpenses = roundMoney(Number(expensesAgg._sum.amount || 0));
+    const totalDamageLoss = roundMoney(
+      Number(damageMovementsAgg._sum.totalCost || 0)
+    );
+    const netProfit = roundMoney(
+      grossProfit + totalIncome - totalExpenses - totalDamageLoss
+    );
+    const profitMargin =
+      totalRevenue > 0 ? ((grossProfit / totalRevenue) * 100).toFixed(2) : "0.00";
 
     return NextResponse.json({
       summary: {
         totalRevenue,
+        grossSalesExTax: roundMoney(grossSalesExTax),
+        totalReturns: roundMoney(totalReturns),
+        totalTaxCollected: roundMoney(Math.max(0, totalTaxCollected - returnedTax)),
         totalCost,
-        grossProfit: totalProfit,
+        grossProfit,
+        totalIncome,
         totalExpenses,
+        totalDamageLoss,
         netProfit,
-        profitMargin: profitMargin.toFixed(2),
+        profitMargin,
         totalSales: sales.length,
+        totalReturnCount: saleReturns.length,
       },
-      profitByCategory: Object.values(profitByCategory),
+      profitByCategory: Object.values(profitByCategory).map((c) => ({
+        categoryName: c.categoryName,
+        profit: roundMoney(c.profit),
+      })),
     });
   } catch (error) {
     console.error("Error generating profit report:", error);

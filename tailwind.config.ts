@@ -50,7 +50,8 @@ const config: Config = {
         sm: "calc(var(--radius) - 4px)",
       },
       fontFamily: {
-        sans: ["var(--font-sans)", "Cairo", "system-ui", "sans-serif"],
+        sans:  ["Cairo", "system-ui", "sans-serif"],
+        cairo: ["Cairo", "system-ui", "sans-serif"],
       },
     },
   },

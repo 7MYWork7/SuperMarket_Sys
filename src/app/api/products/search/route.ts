@@ -1,19 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission } from "@/lib/rbac";
+import { getSystemSettings } from "@/lib/settings";
+import { parseWeightedBarcode } from "@/lib/weighted-barcode";
+import { roundQty } from "@/lib/date-utils";
 
-// Search products by barcode or name
+const PRODUCT_SEARCH_INCLUDE = {
+  category: true,
+  brand: true,
+  unit: true,
+  barcodes: true,
+  productUnits: {
+    include: { unit: true },
+  },
+  stock: {
+    include: {
+      warehouse: true,
+    },
+  },
+};
+
+// Search products by barcode (exact, product-unit, or weighted scale) or query
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("products", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
-    const barcode = searchParams.get("barcode");
-    const query = searchParams.get("q");
+    const barcode = searchParams.get("barcode")?.trim();
+    const query = searchParams.get("q")?.trim();
 
     if (!barcode && !query) {
       return NextResponse.json(
@@ -22,76 +37,125 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    let product;
-
     if (barcode) {
-      // Search by barcode (exact match)
-      product = await prisma.product.findFirst({
+      // 1. Exact match on primary barcode, additional barcodes, or product units
+      const exactProduct = await prisma.product.findFirst({
         where: {
-          OR: [
-            { barcode: barcode },
-            {
-              barcodes: {
-                some: {
-                  barcode: barcode,
-                },
-              },
-            },
-          ],
           isActive: true,
+          OR: [
+            { barcode },
+            { barcodes: { some: { barcode } } },
+            { productUnits: { some: { barcode } } },
+          ],
         },
-        include: {
-          category: true,
-          brand: true,
-          unit: true,
-          stock: {
-            include: {
-              warehouse: true,
-            },
-          },
-        },
+        include: PRODUCT_SEARCH_INCLUDE,
       });
 
-      if (!product) {
-        return NextResponse.json(
-          { error: "المنتج غير موجود" },
-          { status: 404 }
+      if (exactProduct) {
+        const matchedUnit = exactProduct.productUnits.find(
+          (pu) => pu.barcode === barcode
         );
+        if (matchedUnit) {
+          return NextResponse.json({
+            ...exactProduct,
+            matchedUnitId: matchedUnit.unitId,
+            matchedProductUnit: matchedUnit,
+          });
+        }
+        return NextResponse.json(exactProduct);
       }
 
-      return NextResponse.json(product);
+      // 2. Try weighted scale barcode (EAN-13)
+      const settings = await getSystemSettings(prisma);
+      const weighted = parseWeightedBarcode(barcode, settings);
+
+      if (weighted) {
+        const codeCandidates = Array.from(
+          new Set(
+            [
+              weighted.itemCode,
+              weighted.itemCode.replace(/^0+/, ""),
+            ].filter((c) => c.length > 0)
+          )
+        );
+
+        const weightedMatches = await prisma.product.findMany({
+          where: {
+            isActive: true,
+            OR: [
+              { barcode: { in: codeCandidates } },
+              { sku: { in: codeCandidates } },
+              { barcodes: { some: { barcode: { in: codeCandidates } } } },
+              {
+                barcode: {
+                  startsWith: `${weighted.prefix}${weighted.itemCode}`,
+                },
+              },
+            ],
+          },
+          include: PRODUCT_SEARCH_INCLUDE,
+          take: 5,
+        });
+
+        const matchedProduct =
+          weightedMatches.find(
+            (p) =>
+              p.barcode === weighted.itemCode ||
+              p.sku === weighted.itemCode ||
+              p.barcodes.some((b) => b.barcode === weighted.itemCode)
+          ) || weightedMatches[0];
+
+        if (matchedProduct) {
+          const sellingPrice = Number(matchedProduct.sellingPrice);
+          const computedQty =
+            weighted.mode === "PRICE"
+              ? sellingPrice > 0
+                ? roundQty((weighted.totalPrice || 0) / sellingPrice)
+                : 0
+              : roundQty(weighted.weightKg || 0);
+
+          if (computedQty > 0) {
+            return NextResponse.json({
+              ...matchedProduct,
+              weightedMatch: {
+                ...weighted,
+                quantity: computedQty,
+              },
+            });
+          }
+        }
+      }
+
+      return NextResponse.json(
+        { error: "المنتج غير موجود" },
+        { status: 404 }
+      );
     }
 
     if (query) {
-      // Search by name, SKU, or barcode (partial match)
       const products = await prisma.product.findMany({
         where: {
-          AND: [
+          isActive: true,
+          OR: [
+            { name: { contains: query, mode: "insensitive" } },
+            { nameAr: { contains: query, mode: "insensitive" } },
+            { sku: { contains: query, mode: "insensitive" } },
+            { barcode: { contains: query, mode: "insensitive" } },
             {
-              OR: [
-                { name: { contains: query, mode: "insensitive" } },
-                { nameAr: { contains: query, mode: "insensitive" } },
-                { sku: { contains: query, mode: "insensitive" } },
-                { barcode: { contains: query, mode: "insensitive" } },
-              ],
+              barcodes: {
+                some: { barcode: { contains: query, mode: "insensitive" } },
+              },
             },
-            { isActive: true },
+            {
+              productUnits: {
+                some: { barcode: { contains: query, mode: "insensitive" } },
+              },
+            },
           ],
         },
-        include: {
-          category: true,
-          brand: true,
-          unit: true,
-          stock: {
-            include: {
-              warehouse: true,
-            },
-          },
-        },
+        include: PRODUCT_SEARCH_INCLUDE,
         take: 20,
-        orderBy: {
-          nameAr: "asc",
-        },
+        orderBy: { nameAr: "asc" },
       });
 
       return NextResponse.json(products);

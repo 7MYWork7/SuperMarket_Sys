@@ -30,6 +30,8 @@ interface Notification {
 const TYPE_LABELS: Record<string, string> = {
   low_stock: "مخزون منخفض",
   expiry_alert: "تنبيه انتهاء صلاحية",
+  credit_limit: "تنبيه حد ائتمان",
+  cash_discrepancy: "فرق جرد صندوق",
   payment_due: "دفعة مستحقة",
   system: "نظام",
   info: "معلومة",
@@ -38,6 +40,8 @@ const TYPE_LABELS: Record<string, string> = {
 const TYPE_COLORS: Record<string, string> = {
   low_stock: "bg-yellow-100 text-yellow-700",
   expiry_alert: "bg-orange-100 text-orange-700",
+  credit_limit: "bg-purple-100 text-purple-700",
+  cash_discrepancy: "bg-red-100 text-red-700",
   payment_due: "bg-red-100 text-red-700",
   system: "bg-blue-100 text-blue-700",
   info: "bg-gray-100 text-gray-700",
@@ -52,6 +56,8 @@ export default function NotificationsPage() {
   const [total, setTotal] = useState(0);
   const [unreadCount, setUnreadCount] = useState(0);
   const [filter, setFilter] = useState<string>("");
+  const [typeFilter, setTypeFilter] = useState<string>("");
+  const [isScanning, setIsScanning] = useState(false);
   const itemsPerPage = 30;
 
   const fetchNotifications = async () => {
@@ -62,6 +68,7 @@ export default function NotificationsPage() {
         limit: itemsPerPage.toString(),
       });
       if (filter) params.set("filter", filter);
+      if (typeFilter) params.set("type", typeFilter);
 
       const res = await fetch(`/api/notifications?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to fetch notifications");
@@ -80,7 +87,23 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     if (session) fetchNotifications();
-  }, [session, currentPage, filter]);
+  }, [session, currentPage, filter, typeFilter]);
+
+  const handleScanNow = async () => {
+    setIsScanning(true);
+    try {
+      const res = await fetch("/api/notifications/scan", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "فشل تشغيل الفحص");
+      toast.success(data.message || "تم فحص التنبيهات");
+      window.dispatchEvent(new Event("notifications-updated"));
+      fetchNotifications();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "فشل في تشغيل الفحص");
+    } finally {
+      setIsScanning(false);
+    }
+  };
 
   const markAsRead = async (id: string) => {
     try {
@@ -96,6 +119,7 @@ export default function NotificationsPage() {
         prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
+      window.dispatchEvent(new Event("notifications-updated"));
     } catch (error) {
       toast.error("فشل في تحديث الإشعار");
     }
@@ -113,6 +137,7 @@ export default function NotificationsPage() {
 
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       setUnreadCount(0);
+      window.dispatchEvent(new Event("notifications-updated"));
       toast.success("تم تعليم جميع الإشعارات كمقروءة");
     } catch (error) {
       toast.error("فشل في تحديث الإشعارات");
@@ -129,6 +154,7 @@ export default function NotificationsPage() {
 
       setNotifications((prev) => prev.filter((n) => n.id !== id));
       setTotal((prev) => prev - 1);
+      window.dispatchEvent(new Event("notifications-updated"));
       toast.success("تم حذف الإشعار");
     } catch (error) {
       toast.error("فشل في حذف الإشعار");
@@ -149,7 +175,15 @@ export default function NotificationsPage() {
           </h1>
           <p className="text-muted-foreground">إدارة الإشعارات والتنبيهات</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleScanNow}
+            disabled={isScanning}
+            className="flex items-center gap-2 px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors disabled:opacity-50"
+          >
+            <Bell className="w-4 h-4" />
+            {isScanning ? "جاري الفحص..." : "فحص التنبيهات الآن"}
+          </button>
           {unreadCount > 0 && (
             <button
               onClick={markAllAsRead}
@@ -253,6 +287,20 @@ export default function NotificationsPage() {
               مقروء
             </button>
           </div>
+          <select
+            value={typeFilter}
+            onChange={(e) => {
+              setTypeFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="mr-auto px-3 py-1.5 border rounded-lg text-sm bg-background"
+          >
+            <option value="">جميع الأنواع</option>
+            <option value="low_stock">مخزون منخفض</option>
+            <option value="expiry_alert">تنبيه انتهاء صلاحية</option>
+            <option value="credit_limit">تنبيه حد ائتمان</option>
+            <option value="cash_discrepancy">فرق جرد صندوق</option>
+          </select>
         </div>
       </div>
 

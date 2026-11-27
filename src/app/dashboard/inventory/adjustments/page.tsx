@@ -212,7 +212,7 @@ export default function AdjustmentsPage() {
             className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
           >
             <Plus className="w-4 h-4" />
-            تسوي جديد
+            تسوية جديدة
           </button>
         </div>
       </div>
@@ -220,7 +220,7 @@ export default function AdjustmentsPage() {
       {/* Adjustment Form */}
       {showForm && (
         <div className="bg-card rounded-xl p-6 shadow-sm border">
-          <h2 className="text-lg font-semibold mb-4">تسجيل تسوي جديد</h2>
+          <h2 className="text-lg font-semibold mb-4">تسجيل تسوية جديدة</h2>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -283,14 +283,14 @@ export default function AdjustmentsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1">سبب التسوي</label>
+                <label className="block text-sm font-medium mb-1">سبب التسوية</label>
                 <select
                   value={form.reason}
                   onChange={(e) => setForm({ ...form, reason: e.target.value })}
                   className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
                 >
                   <option value="">اختر السبب</option>
-                  <option value="جرد">جرد fiziki</option>
+                  <option value="جرد">جرد فعلي</option>
                   <option value="تلف">تلف</option>
                   <option value="انتهاء صلاحية">انتهاء الصلاحية</option>
                   <option value="خطأ إدخال">خطأ إدخال</option>
@@ -317,7 +317,7 @@ export default function AdjustmentsPage() {
                 disabled={isSubmitting}
                 className="px-6 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50"
               >
-                {isSubmitting ? "جاري الحفظ..." : "حفظ التسوي"}
+                {isSubmitting ? "جاري الحفظ..." : "حفظ التسوية"}
               </button>
               <button
                 type="button"
@@ -367,14 +367,14 @@ export default function AdjustmentsPage() {
         <table className="w-full">
           <thead className="bg-muted">
             <tr>
-              <th className="px-4 py-3 text-left text-sm font-semibold">التاريخ</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">المنتج</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">المستودع</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">الكمية</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">قبل</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">بعد</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">السبب</th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">المستخدم</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">التاريخ</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">المنتج</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">المستودع</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">الكمية</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">قبل</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">بعد</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">السبب</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold">المستخدم</th>
             </tr>
           </thead>
           <tbody>

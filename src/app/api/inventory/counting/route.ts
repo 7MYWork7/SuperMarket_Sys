@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const countingSchema = z.object({
@@ -13,10 +12,8 @@ const countingSchema = z.object({
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("inventory", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const warehouseId = searchParams.get("warehouseId");
@@ -54,10 +51,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("inventory", "update");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = countingSchema.parse(body);
@@ -139,7 +134,7 @@ export async function POST(request: NextRequest) {
         action: "create",
         resource: "stock_counting",
         resourceId: `CNT-${Date.now()}`,
-        newData: result as any,
+        newData: sanitizeAuditData(result),
       },
     });
 

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const categorySchema = z.object({
@@ -17,10 +16,8 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("categories", "read");
+    if (error) return error;
 
     const category = await prisma.category.findUnique({
       where: { id: params.id },
@@ -47,10 +44,8 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("categories", "update");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = categorySchema.partial().parse(body);
@@ -70,8 +65,8 @@ export async function PATCH(
         action: "update",
         resource: "category",
         resourceId: category.id,
-        oldData: oldCategory as any,
-        newData: category as any,
+        oldData: sanitizeAuditData(oldCategory),
+        newData: sanitizeAuditData(category),
       },
     });
 
@@ -93,10 +88,8 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("categories", "delete");
+    if (error) return error;
 
     const category = await prisma.category.findUnique({
       where: { id: params.id },
@@ -129,7 +122,7 @@ export async function DELETE(
         action: "delete",
         resource: "category",
         resourceId: params.id,
-        oldData: category as any,
+        oldData: sanitizeAuditData(category),
       },
     });
 

@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const brandSchema = z.object({
-  name: z.string().min(1).optional(),
+  name: z.string().optional(),
   nameAr: z.string().min(1).optional(),
-  description: z.string().optional(),
+  description: z.string().optional().nullable(),
   isActive: z.boolean().optional(),
 });
 
@@ -16,10 +15,8 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("brands", "read");
+    if (error) return error;
 
     const brand = await prisma.brand.findUnique({
       where: { id: params.id },
@@ -42,19 +39,41 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("brands", "update");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = brandSchema.parse(body);
 
     const oldBrand = await prisma.brand.findUnique({ where: { id: params.id } });
+    if (!oldBrand) {
+      return NextResponse.json(
+        { error: "العلامة التجارية غير موجودة" },
+        { status: 404 }
+      );
+    }
+
+    const updateData: Record<string, unknown> = { ...validatedData };
+    if (typeof updateData.name === "string" && !updateData.name.trim()) {
+      delete updateData.name;
+    } else if (typeof updateData.name === "string") {
+      updateData.name = updateData.name.trim();
+      if (updateData.name !== oldBrand.name) {
+        const dup = await prisma.brand.findUnique({
+          where: { name: updateData.name as string },
+        });
+        if (dup) {
+          return NextResponse.json(
+            { error: "اسم العلامة التجارية الإنجليزي مستخدم بالفعل" },
+            { status: 400 }
+          );
+        }
+      }
+    }
 
     const brand = await prisma.brand.update({
       where: { id: params.id },
-      data: validatedData,
+      data: updateData,
     });
 
     await prisma.auditLog.create({
@@ -63,8 +82,8 @@ export async function PATCH(
         action: "update",
         resource: "brand",
         resourceId: brand.id,
-        oldData: oldBrand as any,
-        newData: brand as any,
+        oldData: sanitizeAuditData(oldBrand),
+        newData: sanitizeAuditData(brand),
       },
     });
 
@@ -86,10 +105,8 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("brands", "delete");
+    if (error) return error;
 
     const brand = await prisma.brand.findUnique({
       where: { id: params.id },
@@ -115,7 +132,7 @@ export async function DELETE(
         action: "delete",
         resource: "brand",
         resourceId: params.id,
-        oldData: brand as any,
+        oldData: sanitizeAuditData(brand),
       },
     });
 

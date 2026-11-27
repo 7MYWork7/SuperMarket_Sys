@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const warehouseSchema = z.object({
@@ -19,10 +18,8 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("warehouses", "read");
+    if (error) return error;
 
     const warehouse = await prisma.warehouse.findUnique({
       where: { id: params.id },
@@ -66,10 +63,8 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("warehouses", "update");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = warehouseSchema.parse(body);
@@ -115,8 +110,8 @@ export async function PATCH(
         action: "update",
         resource: "warehouse",
         resourceId: warehouse.id,
-        oldData: oldWarehouse as any,
-        newData: warehouse as any,
+        oldData: sanitizeAuditData(oldWarehouse),
+        newData: sanitizeAuditData(warehouse),
       },
     });
 
@@ -141,10 +136,8 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("warehouses", "delete");
+    if (error) return error;
 
     const warehouse = await prisma.warehouse.findUnique({
       where: { id: params.id },
@@ -192,7 +185,7 @@ export async function DELETE(
         action: "delete",
         resource: "warehouse",
         resourceId: params.id,
-        oldData: warehouse as any,
+        oldData: sanitizeAuditData(warehouse),
       },
     });
 

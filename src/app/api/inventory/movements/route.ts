@@ -1,60 +1,123 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  requirePermission,
+  SAFE_USER_SELECT,
+  sanitizeAuditData,
+} from "@/lib/rbac";
+import {
+  parseStartOfDay,
+  parseEndOfDay,
+  roundMoney,
+  roundQty,
+} from "@/lib/date-utils";
 import { z } from "zod";
 
 const stockAdjustmentSchema = z.object({
-  productId: z.string(),
-  warehouseId: z.string(),
+  productId: z.string().min(1),
+  warehouseId: z.string().min(1),
   quantity: z.number(),
   type: z.enum(["ADJUSTMENT", "DAMAGE", "EXPIRED", "TRANSFER_IN", "TRANSFER_OUT"]),
   notes: z.string().optional(),
 });
 
-// POST create stock adjustment
+// POST create stock adjustment movement
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("inventory", "update");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = stockAdjustmentSchema.parse(body);
 
+    if (validatedData.quantity === 0) {
+      return NextResponse.json(
+        { error: "الكمية يجب أن لا تساوي صفراً" },
+        { status: 400 }
+      );
+    }
+
     const result = await prisma.$transaction(async (tx) => {
-      // Get current stock
-      const stock = await tx.stock.findUnique({
-        where: {
-          productId_warehouseId: {
+      const product = await tx.product.findUnique({
+        where: { id: validatedData.productId },
+      });
+
+      let currentQty = 0;
+      let newQty = 0;
+      let unitCost = Number(product?.costPrice || 0);
+
+      if (validatedData.quantity < 0) {
+        const deductQty = roundQty(Math.abs(validatedData.quantity));
+        const decResult = await tx.stock.updateMany({
+          where: {
             productId: validatedData.productId,
             warehouseId: validatedData.warehouseId,
+            availableQuantity: { gte: deductQty },
           },
-        },
-      });
+          data: {
+            quantity: { decrement: deductQty },
+            availableQuantity: { decrement: deductQty },
+          },
+        });
 
-      if (!stock) {
-        throw new Error("المخزون غير موجود");
+        if (decResult.count === 0) {
+          throw new Error("الكمية الناتجة لا يمكن أن تكون سالبة أو المخزون غير موجود");
+        }
+
+        const stockAfter = await tx.stock.findUniqueOrThrow({
+          where: {
+            productId_warehouseId: {
+              productId: validatedData.productId,
+              warehouseId: validatedData.warehouseId,
+            },
+          },
+        });
+
+        newQty = Number(stockAfter.quantity);
+        currentQty = roundQty(newQty + deductQty);
+        unitCost = Number(stockAfter.avgCost) || unitCost;
+
+        await tx.stock.update({
+          where: { id: stockAfter.id },
+          data: {
+            totalValue: roundMoney(Math.max(0, newQty) * unitCost),
+          },
+        });
+      } else {
+        const stock = await tx.stock.findUnique({
+          where: {
+            productId_warehouseId: {
+              productId: validatedData.productId,
+              warehouseId: validatedData.warehouseId,
+            },
+          },
+        });
+
+        if (!stock) {
+          throw new Error("المخزون غير موجود");
+        }
+
+        currentQty = Number(stock.quantity);
+        newQty = roundQty(currentQty + validatedData.quantity);
+        unitCost = unitCost || Number(stock.avgCost);
+        const newTotalValue = roundMoney(
+          Number(stock.totalValue) + validatedData.quantity * unitCost
+        );
+        const newAvgCost = newQty > 0 ? roundMoney(newTotalValue / newQty) : 0;
+
+        await tx.stock.update({
+          where: { id: stock.id },
+          data: {
+            quantity: newQty,
+            availableQuantity: roundQty(
+              Number(stock.availableQuantity) + validatedData.quantity
+            ),
+            avgCost: newAvgCost,
+            totalValue: newTotalValue,
+          },
+        });
       }
 
-      const currentQty = Number(stock.quantity);
-      const newQty = currentQty + validatedData.quantity;
-
-      if (newQty < 0) {
-        throw new Error("الكمية الناتجة لا يمكن أن تكون سالبة");
-      }
-
-      // Update stock
-      const updatedStock = await tx.stock.update({
-        where: { id: stock.id },
-        data: {
-          quantity: newQty,
-          availableQuantity: Number(stock.availableQuantity) + validatedData.quantity,
-        },
-      });
-
-      // Create stock movement
       const movement = await tx.stockMovement.create({
         data: {
           productId: validatedData.productId,
@@ -63,6 +126,8 @@ export async function POST(request: NextRequest) {
           quantity: validatedData.quantity,
           quantityBefore: currentQty,
           quantityAfter: newQty,
+          unitCost,
+          totalCost: roundMoney(unitCost * Math.abs(validatedData.quantity)),
           notes: validatedData.notes,
           userId: session.user.id,
         },
@@ -75,6 +140,16 @@ export async function POST(request: NextRequest) {
       return movement;
     });
 
+    await prisma.auditLog.create({
+      data: {
+        userId: session.user.id,
+        action: "create",
+        resource: "stock_movement",
+        resourceId: result.id,
+        newData: sanitizeAuditData(result),
+      },
+    });
+
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -83,10 +158,12 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-
+    if (error instanceof Error && (error.message.includes("المخزون") || error.message.includes("سالبة"))) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     console.error("Error creating stock adjustment:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "فشل في تعديل المخزون" },
+      { error: "فشل في تعديل المخزون" },
       { status: 500 }
     );
   }
@@ -95,10 +172,8 @@ export async function POST(request: NextRequest) {
 // GET stock movements
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("inventory", "read");
+    if (error) return error;
 
     const { searchParams } = new URL(request.url);
     const productId = searchParams.get("productId");
@@ -106,25 +181,22 @@ export async function GET(request: NextRequest) {
     const type = searchParams.get("type");
     const dateFrom = searchParams.get("dateFrom");
     const dateTo = searchParams.get("dateTo");
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "50");
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+    const limit = Math.max(1, parseInt(searchParams.get("limit") || "50", 10));
 
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: Record<string, unknown> = {};
 
     if (productId) where.productId = productId;
     if (warehouseId) where.warehouseId = warehouseId;
     if (type) where.movementType = type;
 
     if (dateFrom || dateTo) {
-      where.createdAt = {};
-      if (dateFrom) where.createdAt.gte = new Date(dateFrom);
-      if (dateTo) {
-        const d = new Date(dateTo);
-        d.setHours(23, 59, 59, 999);
-        where.createdAt.lte = d;
-      }
+      const dateFilter: Record<string, Date> = {};
+      if (dateFrom) dateFilter.gte = parseStartOfDay(dateFrom);
+      if (dateTo) dateFilter.lte = parseEndOfDay(dateTo);
+      where.createdAt = dateFilter;
     }
 
     const [movements, total] = await Promise.all([
@@ -133,7 +205,7 @@ export async function GET(request: NextRequest) {
         include: {
           product: true,
           warehouse: true,
-          user: true,
+          user: { select: SAFE_USER_SELECT },
         },
         orderBy: { createdAt: "desc" },
         skip,
@@ -148,7 +220,7 @@ export async function GET(request: NextRequest) {
         total,
         page,
         limit,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.max(1, Math.ceil(total / limit)),
       },
     });
   } catch (error) {

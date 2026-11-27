@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 
@@ -19,10 +18,8 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("users", "read");
+    if (error) return error;
 
     const user = await prisma.user.findUnique({
       where: { id: params.id },
@@ -66,10 +63,8 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("users", "update");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = userUpdateSchema.parse(body);
@@ -102,8 +97,8 @@ export async function PATCH(
         action: "update",
         resource: "user",
         resourceId: user.id,
-        oldData: oldUser ? { ...oldUser, passwordHash: "[REDACTED]" } as any : undefined,
-        newData: user as any,
+        oldData: sanitizeAuditData(oldUser),
+        newData: sanitizeAuditData(user),
       },
     });
 
@@ -122,10 +117,8 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("users", "delete");
+    if (error) return error;
 
     if (params.id === session.user.id) {
       return NextResponse.json({ error: "لا يمكن حذف حسابك الخاص" }, { status: 400 });
@@ -136,7 +129,75 @@ export async function DELETE(
       return NextResponse.json({ error: "المستخدم غير موجود" }, { status: 404 });
     }
 
-    await prisma.user.delete({ where: { id: params.id } });
+    const [
+      salesCount,
+      purchasesCount,
+      expensesCount,
+      incomesCount,
+      movementsCount,
+      registersCount,
+      auditLogsCount,
+      saleReturnsCount,
+      purchaseReturnsCount,
+    ] = await Promise.all([
+      prisma.sale.count({ where: { userId: params.id } }),
+      prisma.purchase.count({ where: { userId: params.id } }),
+      prisma.expense.count({ where: { userId: params.id } }),
+      prisma.income.count({ where: { userId: params.id } }),
+      prisma.stockMovement.count({ where: { userId: params.id } }),
+      prisma.cashRegister.count({ where: { userId: params.id } }),
+      prisma.auditLog.count({ where: { userId: params.id } }),
+      prisma.saleReturn.count({ where: { userId: params.id } }),
+      prisma.purchaseReturn.count({ where: { userId: params.id } }),
+    ]);
+
+    const hasLinkedRecords =
+      salesCount +
+        purchasesCount +
+        expensesCount +
+        incomesCount +
+        movementsCount +
+        registersCount +
+        auditLogsCount +
+        saleReturnsCount +
+        purchaseReturnsCount >
+      0;
+
+    if (hasLinkedRecords) {
+      const deactivated = await prisma.user.update({
+        where: { id: params.id },
+        data: { isActive: false },
+        select: {
+          id: true,
+          username: true,
+          email: true,
+          fullName: true,
+          isActive: true,
+        },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          userId: session.user.id,
+          action: "delete",
+          resource: "user",
+          resourceId: params.id,
+          oldData: sanitizeAuditData(user),
+          newData: sanitizeAuditData(deactivated),
+        },
+      });
+
+      return NextResponse.json({
+        message: "تم تعطيل المستخدم بنجاح لوجود سجلات مرتبطة به",
+        user: deactivated,
+      });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.heldSale.deleteMany({ where: { userId: params.id } });
+      await tx.notification.deleteMany({ where: { userId: params.id } });
+      await tx.user.delete({ where: { id: params.id } });
+    });
 
     await prisma.auditLog.create({
       data: {
@@ -144,7 +205,7 @@ export async function DELETE(
         action: "delete",
         resource: "user",
         resourceId: params.id,
-        oldData: { ...user, passwordHash: "[REDACTED]" } as any,
+        oldData: sanitizeAuditData(user),
       },
     });
 

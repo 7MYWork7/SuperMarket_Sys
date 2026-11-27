@@ -14,7 +14,13 @@ import {
   Package,
   Undo2,
 } from "lucide-react";
-import { formatCurrency, decimalToNumber, formatDateTime } from "@/lib/utils";
+import {
+  formatCurrency,
+  decimalToNumber,
+  formatDateTime,
+  escapeHtml,
+  printHtmlDocument,
+} from "@/lib/utils";
 
 interface PurchaseItem {
   id: string;
@@ -33,6 +39,8 @@ interface PurchaseItem {
   taxRate: number;
   taxAmount: number;
   total: number;
+  batchNumber?: string | null;
+  expiryDate?: string | null;
 }
 
 interface PurchasePayment {
@@ -147,140 +155,92 @@ export default function PurchaseDetailPage() {
   const handlePrint = () => {
     if (!purchase) return;
 
-    import("jspdf").then(({ default: jsPDF }) => {
-      const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+    const statusLabel = STATUS_MAP[purchase.status]?.label || purchase.status;
+    const rowsHtml = purchase.items
+      .map(
+        (item, idx) => `
+          <tr>
+            <td>${idx + 1}</td>
+            <td>${escapeHtml(item.product.nameAr)}<br/><small style="color:#666">${escapeHtml(item.product.sku)}</small></td>
+            <td>${escapeHtml(item.unit?.nameAr || "-")}</td>
+            <td>${escapeHtml(decimalToNumber(item.quantity))}</td>
+            <td>${escapeHtml(formatCurrency(decimalToNumber(item.unitCost)))}</td>
+            <td>${escapeHtml(formatCurrency(decimalToNumber(item.discount)))}</td>
+            <td>${escapeHtml(decimalToNumber(item.taxRate))}%</td>
+            <td>${escapeHtml(item.batchNumber || "-")}${item.expiryDate ? `<br/><small style="color:#666">${escapeHtml(new Date(item.expiryDate).toLocaleDateString("ar-EG"))}</small>` : ""}</td>
+            <td>${escapeHtml(formatCurrency(decimalToNumber(item.total)))}</td>
+          </tr>
+        `
+      )
+      .join("");
 
-      doc.setFont("helvetica");
+    const html = `
+      <!DOCTYPE html>
+      <html lang="ar" dir="rtl">
+      <head>
+        <meta charset="UTF-8" />
+        <title>فاتورة مشتريات ${escapeHtml(purchase.purchaseNumber)}</title>
+        <style>
+          body { font-family: Arial, Tahoma, sans-serif; direction: rtl; padding: 24px; color: #111; }
+          .header { text-align: center; border-bottom: 2px solid #222; padding-bottom: 12px; margin-bottom: 20px; }
+          .header h1 { margin: 0 0 6px; font-size: 22px; }
+          .meta { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 18px; font-size: 13px; }
+          .box { border: 1px solid #ddd; border-radius: 6px; padding: 10px 14px; flex: 1; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px; }
+          th, td { border: 1px solid #ddd; padding: 8px; text-align: right; }
+          th { background: #f3f4f6; }
+          .totals { width: 300px; margin-right: auto; font-size: 14px; }
+          .totals div { display: flex; justify-content: space-between; padding: 4px 0; }
+          .totals .grand { font-weight: bold; font-size: 16px; border-top: 2px solid #222; padding-top: 8px; margin-top: 6px; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <h1>فاتورة مشتريات</h1>
+          <div>رقم الفاتورة: <strong>${escapeHtml(purchase.purchaseNumber)}</strong> | الحالة: ${escapeHtml(statusLabel)}</div>
+          <div>التاريخ: ${escapeHtml(formatDateTime(purchase.purchaseDate))}</div>
+        </div>
+        <div class="meta">
+          <div class="box">
+            <strong>المورد:</strong> ${escapeHtml(purchase.supplier.nameAr)}<br/>
+            ${purchase.supplier.phone ? `<strong>الهاتف:</strong> ${escapeHtml(purchase.supplier.phone)}` : ""}
+          </div>
+          <div class="box">
+            <strong>الحالة:</strong> ${escapeHtml(statusLabel)}
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>المنتج</th>
+              <th>الوحدة</th>
+              <th>الكمية</th>
+              <th>التكلفة</th>
+              <th>الخصم</th>
+              <th>الضريبة</th>
+              <th>التشغيلة / الصلاحية</th>
+              <th>الإجمالي</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <div class="totals">
+          <div><span>المجموع الفرعي:</span><span>${escapeHtml(formatCurrency(decimalToNumber(purchase.subtotal)))}</span></div>
+          ${decimalToNumber(purchase.discount) > 0 ? `<div><span>الخصم:</span><span>-${escapeHtml(formatCurrency(decimalToNumber(purchase.discount)))}</span></div>` : ""}
+          <div><span>الضريبة:</span><span>${escapeHtml(formatCurrency(decimalToNumber(purchase.taxAmount)))}</span></div>
+          ${decimalToNumber(purchase.shippingCost) > 0 ? `<div><span>الشحن:</span><span>${escapeHtml(formatCurrency(decimalToNumber(purchase.shippingCost)))}</span></div>` : ""}
+          <div class="grand"><span>الإجمالي:</span><span>${escapeHtml(formatCurrency(decimalToNumber(purchase.total)))}</span></div>
+          <div><span>المدفوع:</span><span>${escapeHtml(formatCurrency(decimalToNumber(purchase.amountPaid)))}</span></div>
+          <div><span>المتبقي:</span><span>${escapeHtml(formatCurrency(decimalToNumber(purchase.amountDue)))}</span></div>
+        </div>
+      </body>
+      </html>
+    `;
 
-      doc.setFontSize(18);
-      doc.text("Purchase Invoice", 105, 15, { align: "center" });
-      doc.setFontSize(10);
-      doc.text(
-        `Purchase #: ${purchase.purchaseNumber}`,
-        105,
-        22,
-        { align: "center" }
-      );
-      doc.text(
-        `Date: ${new Date(purchase.purchaseDate).toLocaleDateString("en-GB")}`,
-        105,
-        28,
-        { align: "center" }
-      );
-      doc.text(`Status: ${purchase.status}`, 105, 34, { align: "center" });
-
-      let y = 44;
-
-      doc.setFontSize(11);
-      doc.text("Supplier Info:", 14, y);
-      y += 6;
-      doc.setFontSize(9);
-      doc.text(`Name: ${purchase.supplier.nameAr}`, 14, y);
-      y += 5;
-      if (purchase.supplier.phone) {
-        doc.text(`Phone: ${purchase.supplier.phone}`, 14, y);
-        y += 5;
-      }
-      y += 3;
-
-      doc.setFontSize(11);
-      doc.text("Items:", 14, y);
-      y += 7;
-
-      doc.setFontSize(8);
-      doc.text("Product", 14, y);
-      doc.text("Qty", 85, y);
-      doc.text("Unit Cost", 105, y);
-      doc.text("Discount", 130, y);
-      doc.text("Tax", 155, y);
-      doc.text("Total", 175, y);
-      y += 2;
-      doc.line(14, y, 196, y);
-      y += 5;
-
-      purchase.items.forEach((item) => {
-        doc.text(item.product.nameAr, 14, y);
-        doc.text(String(decimalToNumber(item.quantity)), 85, y);
-        doc.text(
-          formatCurrency(decimalToNumber(item.unitCost)),
-          105,
-          y
-        );
-        doc.text(
-          formatCurrency(decimalToNumber(item.discount)),
-          130,
-          y
-        );
-        doc.text(`${decimalToNumber(item.taxRate)}%`, 155, y);
-        doc.text(
-          formatCurrency(decimalToNumber(item.total)),
-          175,
-          y
-        );
-        y += 5;
-
-        if (y > 270) {
-          doc.addPage();
-          y = 15;
-        }
-      });
-
-      y += 3;
-      doc.line(14, y, 196, y);
-      y += 7;
-
-      doc.setFontSize(10);
-      doc.text(
-        `Subtotal: ${formatCurrency(decimalToNumber(purchase.subtotal))}`,
-        14,
-        y
-      );
-      y += 6;
-      if (decimalToNumber(purchase.discount) > 0) {
-        doc.text(
-          `Discount: -${formatCurrency(decimalToNumber(purchase.discount))}`,
-          14,
-          y
-        );
-        y += 6;
-      }
-      doc.text(
-        `Tax: ${formatCurrency(decimalToNumber(purchase.taxAmount))}`,
-        14,
-        y
-      );
-      y += 6;
-      if (decimalToNumber(purchase.shippingCost) > 0) {
-        doc.text(
-          `Shipping: ${formatCurrency(decimalToNumber(purchase.shippingCost))}`,
-          14,
-          y
-        );
-        y += 6;
-      }
-      doc.setFontSize(12);
-      doc.text(
-        `Total: ${formatCurrency(decimalToNumber(purchase.total))}`,
-        14,
-        y
-      );
-      y += 7;
-      doc.text(
-        `Paid: ${formatCurrency(decimalToNumber(purchase.amountPaid))}`,
-        14,
-        y
-      );
-      y += 6;
-      doc.text(
-        `Due: ${formatCurrency(decimalToNumber(purchase.amountDue))}`,
-        14,
-        y
-      );
-
-      doc.save(`${purchase.purchaseNumber}.pdf`);
-    }).catch(() => {
-      toast.error("فشل في إنشاء ملف الطباعة");
-    });
+    if (!printHtmlDocument(html)) {
+      toast.error("يرجى السماح بالنوافذ المنبثقة للطباعة");
+    }
   };
 
   if (isLoading) {
@@ -467,25 +427,28 @@ export default function PurchaseDetailPage() {
           <table className="w-full">
             <thead className="bg-muted">
               <tr>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   المنتج
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الوحدة
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الكمية
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   سعر الوحدة
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الخصم
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الضريبة
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
+                  التشغيلة / الصلاحية
+                </th>
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الإجمالي
                 </th>
               </tr>
@@ -517,6 +480,20 @@ export default function PurchaseDetailPage() {
                   <td className="px-4 py-3 text-sm">
                     {decimalToNumber(item.taxRate)}%
                   </td>
+                  <td className="px-4 py-3 text-xs">
+                    {item.batchNumber && (
+                      <div className="font-mono text-muted-foreground">
+                        {item.batchNumber}
+                      </div>
+                    )}
+                    {item.expiryDate ? (
+                      <div>
+                        {new Date(item.expiryDate).toLocaleDateString("ar-EG")}
+                      </div>
+                    ) : !item.batchNumber ? (
+                      "-"
+                    ) : null}
+                  </td>
                   <td className="px-4 py-3 font-medium">
                     {formatCurrency(decimalToNumber(item.total))}
                   </td>
@@ -537,19 +514,19 @@ export default function PurchaseDetailPage() {
             <table className="w-full">
               <thead className="bg-muted">
                 <tr>
-                  <th className="px-4 py-3 text-left text-sm font-semibold">
+                  <th className="px-4 py-3 text-right text-sm font-semibold">
                     التاريخ
                   </th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold">
+                  <th className="px-4 py-3 text-right text-sm font-semibold">
                     طريقة الدفع
                   </th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold">
+                  <th className="px-4 py-3 text-right text-sm font-semibold">
                     المبلغ
                   </th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold">
+                  <th className="px-4 py-3 text-right text-sm font-semibold">
                     المرجع
                   </th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold">
+                  <th className="px-4 py-3 text-right text-sm font-semibold">
                     ملاحظات
                   </th>
                 </tr>

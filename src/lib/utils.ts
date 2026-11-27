@@ -1,27 +1,84 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { Prisma } from "@prisma/client";
-export { exportToExcel, exportToPDF } from "./export-utils";
+export {
+  exportToExcel,
+  exportToPDF,
+  escapeHtml,
+  printHtmlDocument,
+} from "./export-utils";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// Convert Prisma.Decimal to number for TypeScript compatibility
+// Convert Decimal-like values to number for TypeScript compatibility
 export function decimalToNumber(value: unknown): number {
   if (value === null || value === undefined) return 0;
-  if (typeof value === "number") return value;
-  if (value instanceof Prisma.Decimal) return value.toNumber();
-  return Number(value);
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (
+    typeof value === "object" &&
+    "toNumber" in value &&
+    typeof (value as { toNumber?: unknown }).toNumber === "function"
+  ) {
+    const num = (value as { toNumber: () => number }).toNumber();
+    return Number.isFinite(num) ? num : 0;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat("ar-EG", {
-    style: "currency",
-    currency: "EGP",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount);
+export const CURRENCY_SYMBOLS: Record<string, string> = {
+  EGP: "ج.م",
+  SAR: "ر.س",
+  AED: "د.إ",
+  KWD: "د.ك",
+  QAR: "ر.ق",
+  OMR: "ر.ع",
+  BHD: "د.ب",
+  JOD: "د.أ",
+  USD: "$",
+  EUR: "€",
+};
+
+let activeCurrencyCode = "EGP";
+let activeCurrencySymbol = "ج.م";
+
+export function configureCurrency(currency?: string, symbol?: string): void {
+  if (currency && currency.trim()) {
+    const code = currency.trim().toUpperCase();
+    activeCurrencyCode = code;
+    activeCurrencySymbol =
+      symbol && symbol.trim()
+        ? symbol.trim()
+        : CURRENCY_SYMBOLS[code] || code;
+  } else if (symbol && symbol.trim()) {
+    activeCurrencySymbol = symbol.trim();
+  }
+}
+
+export function getCurrencyConfig(): { currency: string; symbol: string } {
+  return {
+    currency: activeCurrencyCode,
+    symbol: activeCurrencySymbol,
+  };
+}
+
+export function formatCurrency(
+  amount: number,
+  currencyOverride?: string
+): string {
+  const code = (currencyOverride || activeCurrencyCode || "EGP").toUpperCase();
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  try {
+    return new Intl.NumberFormat("ar-EG", {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(safeAmount);
+  } catch {
+    return `${formatNumber(safeAmount, 2)} ${activeCurrencySymbol}`;
+  }
 }
 
 export function formatNumber(value: number, decimals: number = 2): string {

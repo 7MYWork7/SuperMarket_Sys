@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>دليل تشغيل نظام إدارة السوبر ماركت</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+      background: #f0f4f8;
+      color: #1a202c;
+      line-height: 1.8;
+      direction: rtl;
+    }
+
+    /* ───── Header ───── */
+    header {
+      background: linear-gradient(135deg, #1e3a5f 0%, #2d6a9f 100%);
+      color: #fff;
+      padding: 48px 32px 36px;
+      text-align: center;
+    }
+    header h1 { font-size: 2rem; margin-bottom: 10px; }
+    header p  { font-size: 1rem; opacity: .85; max-width: 620px; margin: 0 auto; }
+
+    /* ───── Layout ───── */
+    .container { max-width: 900px; margin: 0 auto; padding: 32px 16px 64px; }
+
+    /* ───── TOC ───── */
+    .toc {
+      background: #fff;
+      border-radius: 12px;
+      padding: 24px 28px;
+      margin-bottom: 36px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.07);
+    }
+    .toc h2 { font-size: 1.1rem; margin-bottom: 14px; color: #2d6a9f; }
+    .toc ol  { padding-right: 20px; }
+    .toc li  { margin-bottom: 6px; }
+    .toc a   { color: #2d6a9f; text-decoration: none; }
+    .toc a:hover { text-decoration: underline; }
+
+    /* ───── Section card ───── */
+    .section {
+      background: #fff;
+      border-radius: 12px;
+      padding: 28px 32px;
+      margin-bottom: 28px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.07);
+    }
+    .section h2 {
+      font-size: 1.3rem;
+      color: #1e3a5f;
+      border-bottom: 3px solid #2d6a9f;
+      padding-bottom: 8px;
+      margin-bottom: 20px;
+    }
+    .section h3 {
+      font-size: 1.05rem;
+      color: #2d6a9f;
+      margin: 22px 0 10px;
+    }
+    .section p  { margin-bottom: 12px; }
+    .section ul, .section ol { padding-right: 24px; margin-bottom: 12px; }
+    .section li { margin-bottom: 6px; }
+
+    /* ───── Code blocks ───── */
+    pre {
+      background: #1e2a3a;
+      color: #e2e8f0;
+      border-radius: 8px;
+      padding: 16px 20px;
+      overflow-x: auto;
+      font-size: .88rem;
+      direction: ltr;
+      text-align: left;
+      margin: 12px 0 16px;
+      font-family: 'Consolas', 'Courier New', monospace;
+    }
+    code {
+      background: #e8f0fe;
+      color: #1e3a5f;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: .88rem;
+      font-family: 'Consolas', 'Courier New', monospace;
+    }
+    pre code { background: none; color: inherit; padding: 0; }
+
+    /* ───── Badges ───── */
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: .8rem;
+      font-weight: 700;
+      margin-left: 8px;
+    }
+    .badge-green  { background: #c6f6d5; color: #22543d; }
+    .badge-blue   { background: #bee3f8; color: #2a4365; }
+    .badge-orange { background: #feebc8; color: #7b341e; }
+
+    /* ───── Option tabs ───── */
+    .options-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 16px;
+      margin: 16px 0 24px;
+    }
+    .option-card {
+      border: 2px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 18px;
+      cursor: pointer;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .option-card:hover         { border-color: #2d6a9f; box-shadow: 0 4px 12px rgba(45,106,159,.15); }
+    .option-card.recommended   { border-color: #38a169; }
+    .option-card h4            { font-size: 1rem; margin-bottom: 6px; }
+    .option-card p             { font-size: .85rem; color: #4a5568; margin: 0; }
+
+    /* ───── Steps ───── */
+    .steps { counter-reset: step; }
+    .step {
+      display: flex;
+      gap: 16px;
+      align-items: flex-start;
+      margin-bottom: 20px;
+    }
+    .step-num {
+      counter-increment: step;
+      background: #2d6a9f;
+      color: #fff;
+      border-radius: 50%;
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      flex-shrink: 0;
+      font-size: .9rem;
+    }
+    .step-body { flex: 1; }
+
+    /* ───── Alerts ───── */
+    .alert {
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin: 14px 0;
+      font-size: .92rem;
+    }
+    .alert-info    { background: #ebf8ff; border-right: 4px solid #3182ce; color: #2a4365; }
+    .alert-warn    { background: #fffbeb; border-right: 4px solid #d69e2e; color: #744210; }
+    .alert-success { background: #f0fff4; border-right: 4px solid #38a169; color: #22543d; }
+    .alert-danger  { background: #fff5f5; border-right: 4px solid #e53e3e; color: #742a2a; }
+
+    /* ───── Table ───── */
+    table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: .92rem; }
+    th    { background: #2d6a9f; color: #fff; padding: 10px 14px; text-align: right; }
+    td    { padding: 9px 14px; border-bottom: 1px solid #e2e8f0; }
+    tr:nth-child(even) td { background: #f7fafc; }
+
+    /* ───── Footer ───── */
+    footer {
+      text-align: center;
+      padding: 24px;
+      color: #718096;
+      font-size: .88rem;
+      border-top: 1px solid #e2e8f0;
+      margin-top: 16px;
+    }
+
+    /* ───── DB section tabs ───── */
+    .db-tabs { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+    .db-tab {
+      padding: 8px 20px;
+      border-radius: 8px;
+      border: 2px solid #e2e8f0;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: .9rem;
+      background: #fff;
+      transition: all .2s;
+    }
+    .db-tab:hover          { border-color: #2d6a9f; color: #2d6a9f; }
+    .db-tab.active         { background: #2d6a9f; color: #fff; border-color: #2d6a9f; }
+    .db-panel              { display: none; }
+    .db-panel.active       { display: block; }
+
+    @media (max-width: 600px) {
+      header h1    { font-size: 1.4rem; }
+      .section     { padding: 20px 18px; }
+      .options-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════
+     HEADER
+══════════════════════════════════════════ -->
+<header>
+  <h1>🛒 دليل تشغيل نظام إدارة السوبر ماركت</h1>
+  <p>خطوات تفصيلية من تحميل المشروع حتى تسجيل الدخول — لأي مستخدم بدون خبرة برمجية</p>
+</header>
+
+<div class="container">
+
+  <!-- ══ TOC ══ -->
+  <div class="toc">
+    <h2>📋 المحتويات</h2>
+    <ol>
+      <li><a href="#req">متطلبات التثبيت</a></li>
+      <li><a href="#download">تحميل المشروع</a></li>
+      <li><a href="#install">تثبيت الاعتماديات</a></li>
+      <li><a href="#db">إعداد قاعدة البيانات (Supabase / PostgreSQL / SQL Server)</a></li>
+      <li><a href="#env">إعداد ملف البيئة <code>.env</code></a></li>
+      <li><a href="#migrate">تشغيل قاعدة البيانات</a></li>
+      <li><a href="#run">تشغيل المشروع</a></li>
+      <li><a href="#credentials">بيانات الدخول التجريبية</a></li>
+      <li><a href="#troubleshoot">حل المشاكل الشائعة</a></li>
+    </ol>
+  </div>
+
+  <!-- ══ 1. REQUIREMENTS ══ -->
+  <div class="section" id="req">
+    <h2>1️⃣ متطلبات التثبيت</h2>
+    <p>تأكد من تثبيت البرامج التالية قبل البدء:</p>
+
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">١</div>
+        <div class="step-body">
+          <strong>Node.js 18 أو أحدث</strong>
+          <span class="badge badge-green">مطلوب</span>
+          <p>حمّله من <a href="https://nodejs.org" target="_blank">nodejs.org</a> — اختر <strong>LTS</strong>.</p>
+          <p>بعد التثبيت، افتح PowerShell وتحقق:</p>
+          <pre><code>node --version</code></pre>
+          <p>يجب أن يظهر رقم يبدأ بـ <code>v18</code> أو أعلى.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">٢</div>
+        <div class="step-body">
+          <strong>Git</strong>
+          <span class="badge badge-blue">لتحميل المشروع</span>
+          <p>حمّله من <a href="https://git-scm.com" target="_blank">git-scm.com</a> وثبّته بالإعدادات الافتراضية.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ 2. DOWNLOAD ══ -->
+  <div class="section" id="download">
+    <h2>2️⃣ تحميل المشروع</h2>
+    <p>افتح <strong>PowerShell</strong> أو <strong>Command Prompt</strong>، انتقل إلى المجلد الذي تريد حفظ المشروع فيه، ثم نفّذ:</p>
+    <pre><code>git clone https://github.com/YOUR_REPO/supermarket_sys.git
+cd supermarket_sys</code></pre>
+
+    <div class="alert alert-info">
+      💡 إذا حصلت على ملف <strong>ZIP</strong> بدلاً من رابط Git، فكّه ثم افتح PowerShell داخل المجلد المفكوك.
+    </div>
+  </div>
+
+  <!-- ══ 3. INSTALL ══ -->
+  <div class="section" id="install">
+    <h2>3️⃣ تثبيت الاعتماديات</h2>
+    <p>داخل مجلد المشروع، نفّذ الأمر التالي:</p>
+    <pre><code>npm install</code></pre>
+    <div class="alert alert-info">
+      ⏳ قد يستغرق هذا <strong>2-5 دقائق</strong> حسب سرعة الإنترنت. انتظر حتى يعود سطر الأوامر.
+    </div>
+  </div>
+
+  <!-- ══ 4. DATABASE ══ -->
+  <div class="section" id="db">
+    <h2>4️⃣ إعداد قاعدة البيانات</h2>
+    <p>اختر <strong>خياراً واحداً فقط</strong> من الخيارات الثلاثة التالية:</p>
+
+    <div class="options-grid">
+      <div class="option-card recommended" onclick="showDb('supabase')">
+        <h4>☁️ Supabase <span class="badge badge-green">الأسهل</span></h4>
+        <p>سحابي مجاني، لا يحتاج تثبيت، يعمل خلال دقيقتين. موصى به للمبتدئين.</p>
+      </div>
+      <div class="option-card" onclick="showDb('postgres')">
+        <h4>🐘 PostgreSQL <span class="badge badge-blue">محلي</span></h4>
+        <p>تثبيت على جهازك، يعمل بدون إنترنت، مناسب للتطوير.</p>
+      </div>
+      <div class="option-card" onclick="showDb('sqlserver')">
+        <h4>🗄️ SQL Server <span class="badge badge-orange">متقدم</span></h4>
+        <p>يحتاج تعديلات في الكود. للمستخدمين الذين لديهم SQL Server مسبقاً.</p>
+      </div>
+    </div>
+
+    <!-- DB Tabs -->
+    <div class="db-tabs">
+      <button class="db-tab active" onclick="showDb('supabase')">Supabase</button>
+      <button class="db-tab" onclick="showDb('postgres')">PostgreSQL</button>
+      <button class="db-tab" onclick="showDb('sqlserver')">SQL Server</button>
+    </div>
+
+    <!-- ── Supabase ── -->
+    <div class="db-panel active" id="panel-supabase">
+      <div class="alert alert-success">✅ موصى به — مجاني، لا يحتاج تثبيت، يعمل خلال دقيقتين.</div>
+
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">١</div>
+          <div class="step-body">
+            افتح <a href="https://supabase.com" target="_blank"><strong>supabase.com</strong></a> وسجّل حساباً مجانياً
+            (يمكن الدخول بحساب Google أو GitHub).
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٢</div>
+          <div class="step-body">
+            اضغط <strong>"New project"</strong> وأدخل:
+            <ul>
+              <li><strong>Name:</strong> <code>supermarket-db</code></li>
+              <li><strong>Database Password:</strong> اختر كلمة مرور قوية <em>واحفظها</em></li>
+              <li><strong>Region:</strong> اختر الأقرب لك (مثلاً <code>EU West</code>)</li>
+            </ul>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٣</div>
+          <div class="step-body">
+            اضغط <strong>"Create new project"</strong> وانتظر دقيقة حتى يكتمل الإنشاء.
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٤</div>
+          <div class="step-body">
+            من القائمة اليسرى: <strong>Settings</strong> ← <strong>Database</strong> ← قسم <strong>"Connection string"</strong> ← تبويب <strong>URI</strong>.
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٥</div>
+          <div class="step-body">
+            انسخ الرابط كاملاً، يبدو هكذا:
+            <pre><code>postgresql://postgres:[YOUR-PASSWORD]@db.xxxxxxxxxxxx.supabase.co:5432/postgres</code></pre>
+            استبدل <code>[YOUR-PASSWORD]</code> بكلمة المرور التي اخترتها.
+            <div class="alert alert-warn">⚠️ هذا الرابط هو <code>DATABASE_URL</code> الذي ستضعه في ملف <code>.env</code> في الخطوة التالية.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── PostgreSQL ── -->
+    <div class="db-panel" id="panel-postgres">
+      <div class="alert alert-info">💻 للعمل بدون إنترنت — يحتاج تثبيت PostgreSQL على جهازك.</div>
+
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">١</div>
+          <div class="step-body">
+            حمّل <strong>PostgreSQL 16</strong> من:
+            <a href="https://www.postgresql.org/download/windows" target="_blank">postgresql.org/download/windows</a>
+            وشغّل المثبّت.
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٢</div>
+          <div class="step-body">
+            أثناء التثبيت:
+            <ul>
+              <li><strong>Password:</strong> اختر كلمة مرور للمستخدم <code>postgres</code> واحفظها</li>
+              <li><strong>Port:</strong> اتركه <code>5432</code> (الافتراضي)</li>
+              <li>اضغط Next حتى ينتهي التثبيت</li>
+            </ul>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٣</div>
+          <div class="step-body">
+            افتح <strong>pgAdmin</strong> (يُثبَّت تلقائياً مع PostgreSQL).
+            في القائمة اليسرى: <code>Servers</code> ← <code>PostgreSQL 16</code> ← انقر بزر الأيمن على <strong>Databases</strong> ← <strong>Create</strong> ← <strong>Database</strong>.
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٤</div>
+          <div class="step-body">
+            في خانة <strong>Database</strong> اكتب: <code>supermarket_db</code> ثم اضغط <strong>Save</strong>.
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٥</div>
+          <div class="step-body">
+            رابط الاتصال سيكون:
+            <pre><code>postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/supermarket_db</code></pre>
+            استبدل <code>YOUR_PASSWORD</code> بكلمة المرور التي اخترتها.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── SQL Server ── -->
+    <div class="db-panel" id="panel-sqlserver">
+      <div class="alert alert-warn">
+        ⚠️ <strong>للمستخدمين المتقدمين.</strong> يحتاج تعديل ملف <code>prisma/schema.prisma</code> إضافةً إلى التثبيت.
+      </div>
+
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">١</div>
+          <div class="step-body">
+            حمّل <strong>SQL Server 2022 Express</strong> (مجاني) من:
+            <a href="https://www.microsoft.com/sql-server/sql-server-downloads" target="_blank">microsoft.com/sql-server</a>
+            — اختر <strong>Express</strong> من قسم "Free specialized edition".
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٢</div>
+          <div class="step-body">
+            شغّل المثبّت واختر <strong>Basic installation</strong>. بعد الانتهاء حمّل
+            <strong>SQL Server Management Studio (SSMS)</strong> من الرابط الذي يظهر.
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٣</div>
+          <div class="step-body">
+            افتح SSMS ← اتصل بالخادم المحلي ← انقر بزر الأيمن على <strong>Databases</strong> ← <strong>New Database</strong> ← اكتب <code>supermarket_db</code> ← <strong>OK</strong>.
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٤</div>
+          <div class="step-body">
+            <strong>تعديل Prisma:</strong> افتح <code>prisma/schema.prisma</code> وعدّل هذا القسم:
+            <pre><code>datasource db {
+  provider = "sqlserver"
+  url      = env("DATABASE_URL")
+}</code></pre>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٥</div>
+          <div class="step-body">
+            رابط الاتصال سيكون:
+            <pre><code>sqlserver://localhost:1433;database=supermarket_db;user=sa;password=YOUR_PASSWORD;trustServerCertificate=true</code></pre>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">٦</div>
+          <div class="step-body">
+            بعد تعديل <code>schema.prisma</code>، شغّل:
+            <pre><code>npx prisma generate</code></pre>
+          </div>
+        </div>
+      </div>
+      <div class="alert alert-danger">
+        ⛔ بعض ميزات المشروع قد تحتاج مراجعة بعد التحويل، لأن SQL Server يختلف عن PostgreSQL في بعض أنواع البيانات والدوال.
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ 5. ENV ══ -->
+  <div class="section" id="env">
+    <h2>5️⃣ إعداد ملف البيئة <code>.env</code></h2>
+
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">١</div>
+        <div class="step-body">
+          في مجلد المشروع، انسخ ملف <code>.env.example</code> وأعد تسميته إلى <code>.env</code>:
+          <pre><code>copy .env.example .env</code></pre>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">٢</div>
+        <div class="step-body">
+          افتح ملف <code>.env</code> بأي محرر نصوص (Notepad، VS Code، إلخ) وعدّله:
+          <pre><code># قاعدة البيانات — ضع هنا الرابط من الخطوة السابقة
+DATABASE_URL="ضع_رابط_قاعدة_البيانات_هنا"
+
+# عنوان الموقع
+NEXTAUTH_URL="http://localhost:3000"
+
+# مفتاح سري — اكتب أي نص طويل عشوائي (32 حرف على الأقل)
+NEXTAUTH_SECRET="اكتب_هنا_اي_نص_طويل_عشوائي"
+
+NODE_ENV="development"</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <h3>مثال مكتمل مع Supabase:</h3>
+    <pre><code>DATABASE_URL="postgresql://postgres:mypassword@db.abcdefgh.supabase.co:5432/postgres"
+NEXTAUTH_URL="http://localhost:3000"
+NEXTAUTH_SECRET="hj3k2l1m9n8o7p6q5r4s3t2u1v0w9x8y7z6a5b4c3d"
+NODE_ENV="development"</code></pre>
+
+    <div class="alert alert-warn">
+      ⚠️ تأكد أن اسم الملف هو <code>.env</code> تماماً، وليس <code>.env.example</code> أو <code>.env.txt</code>.
+    </div>
+  </div>
+
+  <!-- ══ 6. MIGRATE ══ -->
+  <div class="section" id="migrate">
+    <h2>6️⃣ تشغيل قاعدة البيانات</h2>
+    <p>نفّذ الأمرين التاليين <strong>بالترتيب</strong>:</p>
+
+    <h3>أولاً: مزامنة هيكل قاعدة البيانات</h3>
+    <pre><code>npm run db:push</code></pre>
+    <p>انتظر حتى يظهر:</p>
+    <pre><code>✔ Your database is now in sync with your Prisma schema.</code></pre>
+
+    <h3>ثانياً: تعبئة البيانات التجريبية</h3>
+    <pre><code>npm run db:seed</code></pre>
+    <p>انتظر حتى يظهر:</p>
+    <pre><code>✅ Database seeded successfully</code></pre>
+
+    <div class="alert alert-info">
+      💡 هذان الأمران يُنفَّذان مرة واحدة فقط عند الإعداد الأول.
+    </div>
+  </div>
+
+  <!-- ══ 7. RUN ══ -->
+  <div class="section" id="run">
+    <h2>7️⃣ تشغيل المشروع</h2>
+    <pre><code>npm run dev</code></pre>
+    <p>انتظر حتى يظهر:</p>
+    <pre><code>▲ Next.js 14.x.x
+- Local:   http://localhost:3000</code></pre>
+    <p>افتح المتصفح واذهب إلى:</p>
+    <div style="text-align:center; margin: 16px 0;">
+      <a href="http://localhost:3000" target="_blank"
+         style="background:#2d6a9f;color:#fff;padding:12px 32px;border-radius:8px;text-decoration:none;font-size:1.1rem;font-weight:700;">
+        🌐 http://localhost:3000
+      </a>
+    </div>
+    <div class="alert alert-success">🎉 المشروع يعمل الآن! سجّل الدخول ببيانات الخطوة التالية.</div>
+  </div>
+
+  <!-- ══ 8. CREDENTIALS ══ -->
+  <div class="section" id="credentials">
+    <h2>8️⃣ بيانات الدخول التجريبية</h2>
+
+    <table>
+      <thead>
+        <tr><th>الدور</th><th>اسم المستخدم</th><th>كلمة المرور</th><th>الصلاحيات</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>مدير النظام</td><td><code>admin</code></td><td><code>admin123</code></td><td>كامل الصلاحيات</td></tr>
+        <tr><td>كاشير</td><td><code>cashier</code></td><td><code>cashier123</code></td><td>نقطة البيع فقط</td></tr>
+        <tr><td>محاسب</td><td><code>accountant</code></td><td><code>accountant123</code></td><td>التقارير والمالية</td></tr>
+        <tr><td>مخزني</td><td><code>warehouse</code></td><td><code>warehouse123</code></td><td>إدارة المخزون</td></tr>
+      </tbody>
+    </table>
+
+    <div class="alert alert-danger">
+      🔒 هذه البيانات للتجربة المحلية فقط. غيّرها فور نشر المشروع على الإنترنت.
+    </div>
+  </div>
+
+  <!-- ══ 9. TROUBLESHOOT ══ -->
+  <div class="section" id="troubleshoot">
+    <h2>9️⃣ حل المشاكل الشائعة</h2>
+
+    <h3>❌ خطأ: <code>Can't reach database server</code></h3>
+    <p><strong>السبب:</strong> رابط قاعدة البيانات خاطئ أو الخادم لا يعمل.</p>
+    <ul>
+      <li>تحقق من <code>DATABASE_URL</code> في ملف <code>.env</code></li>
+      <li>إذا كنت على Supabase، تأكد من نسخ الرابط كاملاً مع استبدال كلمة المرور</li>
+      <li>إذا كنت على PostgreSQL محلي، تأكد من تشغيل الخدمة من Services</li>
+    </ul>
+
+    <h3>❌ خطأ: <code>npm: command not found</code></h3>
+    <p><strong>السبب:</strong> Node.js غير مثبت أو المسار غير صحيح.</p>
+    <ul>
+      <li>أعد تثبيت Node.js من <a href="https://nodejs.org" target="_blank">nodejs.org</a></li>
+      <li>أعد فتح PowerShell بعد التثبيت</li>
+    </ul>
+
+    <h3>❌ خطأ: <code>Port 3000 is already in use</code></h3>
+    <p><strong>السبب:</strong> برنامج آخر يستخدم المنفذ 3000.</p>
+    <pre><code>npm run dev -- -p 3001</code></pre>
+    <p>ثم افتح <a href="http://localhost:3001" target="_blank">http://localhost:3001</a></p>
+
+    <h3>❌ خطأ: <code>Environment variable not found: DATABASE_URL</code></h3>
+    <p><strong>السبب:</strong> ملف <code>.env</code> غير موجود أو اسمه خاطئ.</p>
+    <ul>
+      <li>تأكد أن الملف اسمه <code>.env</code> وليس <code>.env.example</code> أو <code>.env.txt</code></li>
+      <li>تأكد أنه في جذر مجلد المشروع</li>
+    </ul>
+
+    <h3>❌ خطأ أثناء <code>db:push</code> مع SQL Server</h3>
+    <p><strong>السبب:</strong> بعض أنواع البيانات تحتاج تعديلاً للتوافق مع SQL Server.</p>
+    <ul>
+      <li>راجع <a href="https://www.prisma.io/docs/concepts/database-connectors/sql-server" target="_blank">وثائق Prisma لـ SQL Server</a></li>
+    </ul>
+
+    <h3>🛠️ أوامر مفيدة</h3>
+    <table>
+      <thead>
+        <tr><th>الأمر</th><th>الوظيفة</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>npm run dev</code></td><td>تشغيل بيئة التطوير</td></tr>
+        <tr><td><code>npm run build</code></td><td>بناء نسخة الإنتاج</td></tr>
+        <tr><td><code>npm run start</code></td><td>تشغيل نسخة الإنتاج</td></tr>
+        <tr><td><code>npm run db:push</code></td><td>مزامنة هيكل قاعدة البيانات</td></tr>
+        <tr><td><code>npm run db:seed</code></td><td>تعبئة البيانات التجريبية</td></tr>
+        <tr><td><code>npm run db:studio</code></td><td>فتح واجهة إدارة قاعدة البيانات</td></tr>
+        <tr><td><code>npm run lint</code></td><td>فحص جودة الكود</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+</div><!-- /container -->
+
+<footer>
+  نظام إدارة السوبر ماركت — شركة الهنا واليسر للحلول البرمجية &nbsp;|&nbsp; 01007902026 &nbsp;|&nbsp; 7Mohamed.Gamal7@gmail.com
+</footer>
+
+<script>
+  function showDb(id) {
+    document.querySelectorAll('.db-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.db-tab').forEach(t => t.classList.remove('active'));
+    document.getElementById('panel-' + id).classList.add('active');
+    document.querySelectorAll('.db-tab').forEach(t => {
+      if (t.textContent.toLowerCase().includes(id === 'sqlserver' ? 'sql' : id))
+        t.classList.add('active');
+    });
+  }
+</script>
+
+</body>
+</html>

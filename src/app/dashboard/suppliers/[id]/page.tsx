@@ -10,8 +10,9 @@ import {
   ArrowRight,
   Building2,
   TrendingDown,
-  TrendingUp,
   Package,
+  Plus,
+  X,
 } from "lucide-react";
 import { formatCurrency, decimalToNumber, formatDateTime } from "@/lib/utils";
 
@@ -57,6 +58,14 @@ export default function SupplierDetailPage() {
   const [supplier, setSupplier] = useState<Supplier | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
+  const [paymentForm, setPaymentForm] = useState({
+    amount: "",
+    paymentMethod: "CASH",
+    reference: "",
+    notes: "",
+  });
 
   const fetchSupplier = useCallback(async () => {
     setIsLoading(true);
@@ -77,6 +86,44 @@ export default function SupplierDetailPage() {
   useEffect(() => {
     if (session && supplierId) fetchSupplier();
   }, [session, supplierId, fetchSupplier]);
+
+  const handlePaymentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amount = parseFloat(paymentForm.amount);
+    if (!amount || amount <= 0) {
+      toast.error("يرجى إدخال مبلغ صحيح أكبر من صفر");
+      return;
+    }
+
+    setIsSubmittingPayment(true);
+    try {
+      const res = await fetch(`/api/suppliers/${supplierId}/payments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount,
+          paymentMethod: paymentForm.paymentMethod,
+          reference: paymentForm.reference || undefined,
+          notes: paymentForm.notes || undefined,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "فشل في تسجيل سند الصرف");
+      }
+      const data = await res.json();
+      toast.success(
+        `تم تسجيل سند الصرف بنجاح${data.voucherNumber ? ` (${data.voucherNumber})` : ""}`
+      );
+      setShowPaymentModal(false);
+      setPaymentForm({ amount: "", paymentMethod: "CASH", reference: "", notes: "" });
+      fetchSupplier();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "فشل في تسجيل السند");
+    } finally {
+      setIsSubmittingPayment(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -125,7 +172,98 @@ export default function SupplierDetailPage() {
             <p className="text-muted-foreground">{supplier.code}</p>
           </div>
         </div>
+        <button
+          onClick={() => setShowPaymentModal(true)}
+          className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
+        >
+          <Plus className="w-4 h-4" />
+          تسجيل سند صرف
+        </button>
       </div>
+
+      {showPaymentModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-card rounded-xl p-6 shadow-sm border w-full max-w-md mx-4">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold">تسجيل سند صرف للمورد</h2>
+              <button
+                onClick={() => setShowPaymentModal(false)}
+                className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handlePaymentSubmit} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium mb-1">المبلغ المدفوع *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={paymentForm.amount}
+                  onChange={(e) =>
+                    setPaymentForm({ ...paymentForm, amount: e.target.value })
+                  }
+                  className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">طريقة الدفع</label>
+                <select
+                  value={paymentForm.paymentMethod}
+                  onChange={(e) =>
+                    setPaymentForm({ ...paymentForm, paymentMethod: e.target.value })
+                  }
+                  className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                >
+                  <option value="CASH">نقدي</option>
+                  <option value="CARD">بطاقة</option>
+                  <option value="BANK_TRANSFER">تحويل بنكي</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">المرجع</label>
+                <input
+                  type="text"
+                  value={paymentForm.reference}
+                  onChange={(e) =>
+                    setPaymentForm({ ...paymentForm, reference: e.target.value })
+                  }
+                  className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">ملاحظات</label>
+                <textarea
+                  value={paymentForm.notes}
+                  onChange={(e) =>
+                    setPaymentForm({ ...paymentForm, notes: e.target.value })
+                  }
+                  rows={2}
+                  className="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={isSubmittingPayment}
+                  className="px-6 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {isSubmittingPayment ? "جاري التسجيل..." : "حفظ السند"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPaymentModal(false)}
+                  className="px-6 py-2 border rounded-lg hover:bg-muted"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Info Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -215,22 +353,22 @@ export default function SupplierDetailPage() {
           <table className="w-full">
             <thead className="bg-muted">
               <tr>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   التاريخ
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   النوع
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   المبلغ
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الرصيد قبل
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الرصيد بعد
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   ملاحظات
                 </th>
               </tr>

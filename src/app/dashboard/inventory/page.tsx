@@ -94,6 +94,8 @@ export default function InventoryPage() {
   const [showLowStockOnly, setShowLowStockOnly] = useState(false);
   const [showOutOfStockOnly, setShowOutOfStockOnly] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
   const [itemsPerPage, setItemsPerPage] = useState(20);
   const [sortBy, setSortBy] = useState<"name" | "quantity" | "value">("name");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
@@ -162,10 +164,18 @@ export default function InventoryPage() {
   const fetchInventory = async () => {
     setIsLoading(true);
     try {
+      const params = new URLSearchParams();
+      if (selectedWarehouse) params.set("warehouseId", selectedWarehouse);
+      if (showLowStockOnly) params.set("lowStock", "true");
+      if (showOutOfStockOnly) params.set("outOfStock", "true");
+      if (searchTerm.trim()) params.set("search", searchTerm.trim());
+      params.set("sortBy", sortBy);
+      params.set("sortOrder", sortOrder);
+      params.set("page", String(currentPage));
+      params.set("limit", String(itemsPerPage));
+
       const [stockRes, warehousesRes] = await Promise.all([
-        fetch(
-          `/api/inventory?warehouseId=${selectedWarehouse}&lowStock=${showLowStockOnly}&page=${currentPage}&limit=${itemsPerPage}`
-        ),
+        fetch(`/api/inventory?${params.toString()}`),
         fetch("/api/warehouses"),
       ]);
 
@@ -173,30 +183,20 @@ export default function InventoryPage() {
       const warehousesData = await warehousesRes.json();
 
       setStock(stockData.stock || []);
-      setWarehouses(warehousesData.warehouses || []);
+      const whList = warehousesData.warehouses || [];
+      setWarehouses(whList);
 
-      // Calculate stats
-      const allStock = stockData.stock || [];
-      const totalValue = allStock.reduce(
-        (sum: number, s: Stock) => sum + decimalToNumber(s.totalValue),
-        0
-      );
-      const lowStock = allStock.filter(
-        (s: Stock) =>
-          decimalToNumber(s.availableQuantity) <= s.product.reorderLevel &&
-          decimalToNumber(s.availableQuantity) > 0
-      ).length;
-      const outOfStock = allStock.filter(
-        (s: Stock) => decimalToNumber(s.availableQuantity) <= 0
-      ).length;
-
+      const srvStats = stockData.stats || {};
       setStats({
-        totalProducts: allStock.length,
-        totalWarehouses: warehousesData.warehouses?.length || 0,
-        totalValue,
-        lowStockItems: lowStock,
-        outOfStockItems: outOfStock,
+        totalProducts:
+          srvStats.totalProducts ?? (stockData.pagination?.total || 0),
+        totalWarehouses: whList.length,
+        totalValue: srvStats.totalValue ?? 0,
+        lowStockItems: srvStats.lowStockItems ?? 0,
+        outOfStockItems: srvStats.outOfStockItems ?? 0,
       });
+      setTotalPages(stockData.pagination?.totalPages || stockData.totalPages || 1);
+      setTotalItems(stockData.pagination?.total || stockData.total || 0);
     } catch (error) {
       toast.error("فشل في جلب بيانات المخزون");
       console.error("Error fetching inventory:", error);
@@ -206,58 +206,22 @@ export default function InventoryPage() {
   };
 
   useEffect(() => {
-    if (session) {
+    if (!session) return;
+    const timer = setTimeout(() => {
       fetchInventory();
-    }
-  }, [session, selectedWarehouse, showLowStockOnly, currentPage, itemsPerPage]);
-
-  // Filter and sort stock
-  const filteredStock = stock
-    .filter((s) => {
-      const matchesSearch =
-        !searchTerm ||
-        s.product.nameAr.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.product.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.product.barcode?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.warehouse.nameAr.toLowerCase().includes(searchTerm.toLowerCase());
-
-      const matchesWarehouse = !selectedWarehouse || s.warehouseId === selectedWarehouse;
-
-      const matchesLowStock =
-        !showLowStockOnly ||
-        (decimalToNumber(s.availableQuantity) <= s.product.reorderLevel &&
-          decimalToNumber(s.availableQuantity) > 0);
-
-      const matchesOutOfStock =
-        !showOutOfStockOnly || decimalToNumber(s.availableQuantity) <= 0;
-
-      return matchesSearch && matchesWarehouse && matchesLowStock && matchesOutOfStock;
-    })
-    .sort((a, b) => {
-      switch (sortBy) {
-        case "name":
-          return sortOrder === "asc"
-            ? a.product.nameAr.localeCompare(b.product.nameAr)
-            : b.product.nameAr.localeCompare(a.product.nameAr);
-        case "quantity":
-          const aQty = decimalToNumber(a.availableQuantity);
-          const bQty = decimalToNumber(b.availableQuantity);
-          return sortOrder === "asc" ? aQty - bQty : bQty - aQty;
-        case "value":
-          const aVal = decimalToNumber(a.totalValue);
-          const bVal = decimalToNumber(b.totalValue);
-          return sortOrder === "asc" ? aVal - bVal : bVal - aVal;
-        default:
-          return 0;
-      }
-    });
-
-  // Pagination
-  const totalPages = Math.ceil(filteredStock.length / itemsPerPage);
-  const paginatedStock = filteredStock.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  );
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [
+    session,
+    selectedWarehouse,
+    showLowStockOnly,
+    showOutOfStockOnly,
+    searchTerm,
+    sortBy,
+    sortOrder,
+    currentPage,
+    itemsPerPage,
+  ]);
 
   const handleSort = (column: "name" | "quantity" | "value") => {
     if (sortBy === column) {
@@ -266,6 +230,7 @@ export default function InventoryPage() {
       setSortBy(column);
       setSortOrder("asc");
     }
+    setCurrentPage(1);
   };
 
   const getSortIcon = (column: "name" | "quantity" | "value") => {
@@ -426,7 +391,7 @@ export default function InventoryPage() {
         <div className="flex items-center justify-between pt-4">
           <div className="flex items-center gap-4">
             <span className="text-sm text-muted-foreground">
-              عرض {itemsPerPage} من {filteredStock.length} عنصر
+              عرض {stock.length} من {totalItems} عنصر
             </span>
           </div>
         </div>
@@ -438,7 +403,7 @@ export default function InventoryPage() {
           <thead className="bg-muted">
             <tr>
               <th
-                className="px-4 py-3 text-left text-sm font-semibold cursor-pointer hover:bg-muted/50"
+                className="px-4 py-3 text-right text-sm font-semibold cursor-pointer hover:bg-muted/50"
                 onClick={() => handleSort("name")}
               >
                 <div className="flex items-center gap-1">
@@ -446,11 +411,11 @@ export default function InventoryPage() {
                   {getSortIcon("name")}
                 </div>
               </th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">
+              <th className="px-4 py-3 text-right text-sm font-semibold">
                 المستودع
               </th>
               <th
-                className="px-4 py-3 text-left text-sm font-semibold cursor-pointer hover:bg-muted/50"
+                className="px-4 py-3 text-right text-sm font-semibold cursor-pointer hover:bg-muted/50"
                 onClick={() => handleSort("quantity")}
               >
                 <div className="flex items-center gap-1">
@@ -458,14 +423,14 @@ export default function InventoryPage() {
                   {getSortIcon("quantity")}
                 </div>
               </th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">
+              <th className="px-4 py-3 text-right text-sm font-semibold">
                 الكمية المحجوزة
               </th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">
+              <th className="px-4 py-3 text-right text-sm font-semibold">
                 مستوى إعادة الطلب
               </th>
               <th
-                className="px-4 py-3 text-left text-sm font-semibold cursor-pointer hover:bg-muted/50"
+                className="px-4 py-3 text-right text-sm font-semibold cursor-pointer hover:bg-muted/50"
                 onClick={() => handleSort("value")}
               >
                 <div className="flex items-center gap-1">
@@ -473,10 +438,10 @@ export default function InventoryPage() {
                   {getSortIcon("value")}
                 </div>
               </th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">
+              <th className="px-4 py-3 text-right text-sm font-semibold">
                 الحالة
               </th>
-              <th className="px-4 py-3 text-left text-sm font-semibold">
+              <th className="px-4 py-3 text-right text-sm font-semibold">
                 الإجراءات
               </th>
             </tr>
@@ -491,14 +456,14 @@ export default function InventoryPage() {
                   </div>
                 </td>
               </tr>
-            ) : paginatedStock.length === 0 ? (
+            ) : stock.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
                   لا يوجد مخزون لعرضه
                 </td>
               </tr>
             ) : (
-              paginatedStock.map((s) => {
+              stock.map((s) => {
                 const product = s.product;
                 const warehouse = s.warehouse;
                 const availableQty = decimalToNumber(s.availableQuantity);
@@ -577,7 +542,7 @@ export default function InventoryPage() {
       </div>
 
       {/* Pagination */}
-      {filteredStock.length > itemsPerPage && (
+      {(totalPages > 1 || totalItems > 10) && (
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <button
@@ -588,17 +553,13 @@ export default function InventoryPage() {
               <ChevronRight className="w-4 h-4" />
             </button>
             <span className="px-4 py-2">
-              صفحة {currentPage} من {Math.ceil(filteredStock.length / itemsPerPage)}
+              صفحة {currentPage} من {totalPages}
             </span>
             <button
               onClick={() =>
-                setCurrentPage((p) =>
-                  Math.min(Math.ceil(filteredStock.length / itemsPerPage), p + 1)
-                )
+                setCurrentPage((p) => Math.min(totalPages, p + 1))
               }
-              disabled={
-                currentPage >= Math.ceil(filteredStock.length / itemsPerPage)
-              }
+              disabled={currentPage >= totalPages}
               className="p-2 border rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />

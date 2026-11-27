@@ -134,20 +134,22 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {/* Demo Credentials */}
-          <div className="mt-6 p-4 bg-muted rounded-md border border-border">
-            <p className="text-sm text-muted-foreground text-center font-medium">
-              بيانات تجريبية للاختبار
-            </p>
-            <div className="mt-2 space-y-1 text-sm text-center">
-              <p className="text-foreground">
-                <span className="font-medium">المدير:</span> admin / admin123
+          {/* Demo Credentials (development only) */}
+          {process.env.NODE_ENV === "development" && (
+            <div className="mt-6 p-4 bg-muted rounded-md border border-border">
+              <p className="text-sm text-muted-foreground text-center font-medium">
+                بيانات تجريبية للاختبار
               </p>
-              <p className="text-foreground">
-                <span className="font-medium">الكاشير:</span> cashier / cashier123
-              </p>
+              <div className="mt-2 space-y-1 text-sm text-center">
+                <p className="text-foreground">
+                  <span className="font-medium">المدير:</span> admin / admin123
+                </p>
+                <p className="text-foreground">
+                  <span className="font-medium">الكاشير:</span> cashier / cashier123
+                </p>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Footer */}

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useSession } from "next-auth/react";
-import { useRouter, useParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -13,8 +13,18 @@ import {
   CreditCard,
   Package,
   Undo2,
+  Receipt,
 } from "lucide-react";
-import { formatCurrency, decimalToNumber, formatDateTime } from "@/lib/utils";
+import {
+  formatCurrency,
+  decimalToNumber,
+  formatDateTime,
+  escapeHtml,
+  printHtmlDocument,
+} from "@/lib/utils";
+import { generateZatcaQrDataUrl } from "@/lib/zatca-qr";
+import { printThermalReceipt } from "@/lib/receipt-printer";
+import { useStoreSettings } from "@/components/providers/settings-provider";
 
 interface SaleItem {
   id: string;
@@ -24,10 +34,12 @@ interface SaleItem {
     nameAr: string;
     sku: string;
     barcode?: string;
+    unit?: { isDecimal?: boolean };
   };
-  unit: {
+  unit?: {
     nameAr: string;
-  };
+    isDecimal?: boolean;
+  } | null;
   quantity: number;
   unitPrice: number;
   discount: number;
@@ -75,12 +87,13 @@ interface Sale {
     phone?: string;
     address?: string;
     taxNumber?: string;
+    loyaltyPoints?: number;
   } | null;
-  warehouse: {
+  warehouse?: {
     id: string;
     nameAr: string;
     code: string;
-  };
+  } | null;
   user: {
     id: string;
     fullName: string;
@@ -88,6 +101,10 @@ interface Sale {
   subtotal: number;
   discount: number;
   discountPercent: number;
+  promotionDiscount?: number;
+  loyaltyPointsEarned?: number;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscount?: number;
   taxAmount: number;
   total: number;
   paymentMethod: string;
@@ -117,12 +134,13 @@ const PAYMENT_METHODS: Record<string, string> = {
 
 export default function SaleDetailPage() {
   const { data: session } = useSession();
-  const router = useRouter();
   const params = useParams();
   const saleId = params.id as string;
+  const { settings } = useStoreSettings();
 
   const [sale, setSale] = useState<Sale | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
 
   const fetchSale = useCallback(async () => {
     setIsLoading(true);
@@ -143,89 +161,168 @@ export default function SaleDetailPage() {
     if (session && saleId) fetchSale();
   }, [session, saleId, fetchSale]);
 
+  useEffect(() => {
+    if (!sale || settings.enableQrInvoice === "false") {
+      setQrDataUrl("");
+      return;
+    }
+    let cancelled = false;
+    generateZatcaQrDataUrl({
+      sellerName: settings.storeNameAr || settings.storeName || "سوبر ماركت",
+      vatNumber: settings.storeTaxNumber || "",
+      timestamp: sale.saleDate,
+      total: decimalToNumber(sale.total),
+      vatTotal: decimalToNumber(sale.taxAmount),
+    })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sale, settings]);
+
   const handlePrint = () => {
     if (!sale) return;
 
-    import("jspdf").then(({ default: jsPDF }) => {
-      const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+    const statusLabel = STATUS_MAP[sale.status]?.label || sale.status;
+    const paymentLabel =
+      PAYMENT_METHODS[sale.paymentMethod] || sale.paymentMethod;
+    const rowsHtml = sale.items
+      .map(
+        (item, idx) => `
+          <tr>
+            <td>${idx + 1}</td>
+            <td>${escapeHtml(item.product.nameAr)}<br/><small style="color:#666">${escapeHtml(item.product.sku)}</small></td>
+            <td>${escapeHtml(item.unit?.nameAr || "-")}</td>
+            <td>${escapeHtml(decimalToNumber(item.quantity))}</td>
+            <td>${escapeHtml(formatCurrency(decimalToNumber(item.unitPrice)))}</td>
+            <td>${escapeHtml(decimalToNumber(item.taxRate))}%</td>
+            <td>${escapeHtml(formatCurrency(decimalToNumber(item.total)))}</td>
+          </tr>
+        `
+      )
+      .join("");
 
-      doc.setFont("helvetica");
+    const storeTitle = settings.storeNameAr || "فاتورة مبيعات";
+    const vatNumber = settings.storeTaxNumber || "";
 
-      doc.setFontSize(18);
-      doc.text("Invoice", 105, 15, { align: "center" });
-      doc.setFontSize(10);
-      doc.text(`Invoice #: ${sale.invoiceNumber}`, 105, 22, { align: "center" });
-      doc.text(`Date: ${new Date(sale.saleDate).toLocaleDateString("en-GB")}`, 105, 28, { align: "center" });
-      doc.text(`Status: ${sale.status}`, 105, 34, { align: "center" });
+    const html = `
+      <!DOCTYPE html>
+      <html lang="ar" dir="rtl">
+      <head>
+        <meta charset="UTF-8" />
+        <title>فاتورة مبيعات ${escapeHtml(sale.invoiceNumber)}</title>
+        <style>
+          body { font-family: Arial, Tahoma, sans-serif; direction: rtl; padding: 24px; color: #111; }
+          .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #222; padding-bottom: 12px; margin-bottom: 20px; }
+          .header h1 { margin: 0 0 6px; font-size: 22px; }
+          .meta { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 18px; font-size: 13px; }
+          .box { border: 1px solid #ddd; border-radius: 6px; padding: 10px 14px; flex: 1; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px; }
+          th, td { border: 1px solid #ddd; padding: 8px; text-align: right; }
+          th { background: #f3f4f6; }
+          .totals { width: 320px; margin-right: auto; font-size: 14px; }
+          .totals div { display: flex; justify-content: space-between; padding: 4px 0; }
+          .totals .grand { font-weight: bold; font-size: 16px; border-top: 2px solid #222; padding-top: 8px; margin-top: 6px; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div>
+            <h1>${escapeHtml(storeTitle)} - فاتورة مبيعات</h1>
+            <div>رقم الفاتورة: <strong>${escapeHtml(sale.invoiceNumber)}</strong> | الحالة: ${escapeHtml(statusLabel)}</div>
+            <div>التاريخ: ${escapeHtml(formatDateTime(sale.saleDate))}</div>
+            ${vatNumber ? `<div>الرقم الضريبي: ${escapeHtml(vatNumber)}</div>` : ""}
+          </div>
+          ${qrDataUrl ? `<img src="${qrDataUrl}" alt="QR" style="width:96px;height:96px;" />` : ""}
+        </div>
+        <div class="meta">
+          <div class="box">
+            <strong>العميل:</strong> ${escapeHtml(sale.customer?.nameAr || "عميل عام")}<br/>
+            ${sale.customer?.phone ? `<strong>الهاتف:</strong> ${escapeHtml(sale.customer.phone)}<br/>` : ""}
+            ${sale.customer?.address ? `<strong>العنوان:</strong> ${escapeHtml(sale.customer.address)}` : ""}
+          </div>
+          <div class="box">
+            <strong>المخزن:</strong> ${escapeHtml(sale.warehouse?.nameAr || "-")}<br/>
+            <strong>الكاشير:</strong> ${escapeHtml(sale.user?.fullName || "-")}<br/>
+            <strong>طريقة الدفع:</strong> ${escapeHtml(paymentLabel)}
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>المنتج</th>
+              <th>الوحدة</th>
+              <th>الكمية</th>
+              <th>السعر</th>
+              <th>الضريبة</th>
+              <th>الإجمالي</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <div class="totals">
+          <div><span>المجموع الفرعي:</span><span>${escapeHtml(formatCurrency(decimalToNumber(sale.subtotal)))}</span></div>
+          ${decimalToNumber(sale.promotionDiscount) > 0 ? `<div><span>خصم العروض الترويجية:</span><span>-${escapeHtml(formatCurrency(decimalToNumber(sale.promotionDiscount)))}</span></div>` : ""}
+          ${decimalToNumber(sale.loyaltyDiscount) > 0 ? `<div><span>خصم نقاط الولاء:</span><span>-${escapeHtml(formatCurrency(decimalToNumber(sale.loyaltyDiscount)))}</span></div>` : ""}
+          ${decimalToNumber(sale.discount) > 0 ? `<div><span>إجمالي الخصم:</span><span>-${escapeHtml(formatCurrency(decimalToNumber(sale.discount)))}</span></div>` : ""}
+          <div><span>الضريبة:</span><span>${escapeHtml(formatCurrency(decimalToNumber(sale.taxAmount)))}</span></div>
+          <div class="grand"><span>الإجمالي:</span><span>${escapeHtml(formatCurrency(decimalToNumber(sale.total)))}</span></div>
+          <div><span>المدفوع:</span><span>${escapeHtml(formatCurrency(decimalToNumber(sale.amountPaid)))}</span></div>
+          <div><span>المتبقي:</span><span>${escapeHtml(formatCurrency(decimalToNumber(sale.amountDue)))}</span></div>
+        </div>
+      </body>
+      </html>
+    `;
 
-      let y = 44;
+    if (!printHtmlDocument(html)) {
+      toast.error("يرجى السماح بالنوافذ المنبثقة للطباعة");
+    }
+  };
 
-      if (sale.customer) {
-        doc.setFontSize(11);
-        doc.text("Customer Info:", 14, y);
-        y += 6;
-        doc.setFontSize(9);
-        doc.text(`Name: ${sale.customer.nameAr}`, 14, y);
-        y += 5;
-        if (sale.customer.phone) {
-          doc.text(`Phone: ${sale.customer.phone}`, 14, y);
-          y += 5;
-        }
-        y += 3;
-      }
-
-      doc.setFontSize(11);
-      doc.text("Items:", 14, y);
-      y += 7;
-
-      doc.setFontSize(8);
-      doc.text("Product", 14, y);
-      doc.text("Qty", 90, y);
-      doc.text("Unit Price", 110, y);
-      doc.text("Tax", 140, y);
-      doc.text("Total", 165, y);
-      y += 2;
-      doc.line(14, y, 196, y);
-      y += 5;
-
-      sale.items.forEach((item) => {
-        doc.text(item.product.nameAr, 14, y);
-        doc.text(String(decimalToNumber(item.quantity)), 90, y);
-        doc.text(formatCurrency(decimalToNumber(item.unitPrice)), 110, y);
-        doc.text(`${decimalToNumber(item.taxRate)}%`, 140, y);
-        doc.text(formatCurrency(decimalToNumber(item.total)), 165, y);
-        y += 5;
-
-        if (y > 270) {
-          doc.addPage();
-          y = 15;
-        }
-      });
-
-      y += 3;
-      doc.line(14, y, 196, y);
-      y += 7;
-
-      doc.setFontSize(10);
-      doc.text(`Subtotal: ${formatCurrency(decimalToNumber(sale.subtotal))}`, 14, y);
-      y += 6;
-      if (decimalToNumber(sale.discount) > 0) {
-        doc.text(`Discount: -${formatCurrency(decimalToNumber(sale.discount))}`, 14, y);
-        y += 6;
-      }
-      doc.text(`Tax: ${formatCurrency(decimalToNumber(sale.taxAmount))}`, 14, y);
-      y += 6;
-      doc.setFontSize(12);
-      doc.text(`Total: ${formatCurrency(decimalToNumber(sale.total))}`, 14, y);
-      y += 7;
-      doc.text(`Paid: ${formatCurrency(decimalToNumber(sale.amountPaid))}`, 14, y);
-      y += 6;
-      doc.text(`Due: ${formatCurrency(decimalToNumber(sale.amountDue))}`, 14, y);
-
-      doc.save(`${sale.invoiceNumber}.pdf`);
-    }).catch(() => {
-      toast.error("فشل في إنشاء ملف الطباعة");
-    });
+  const handlePrintThermal = async () => {
+    if (!sale) return;
+    const ok = await printThermalReceipt(
+      {
+        invoiceNumber: sale.invoiceNumber,
+        saleDate: sale.saleDate,
+        items: sale.items.map((item) => ({
+          nameAr: item.product.nameAr,
+          unitNameAr: item.unit?.nameAr,
+          quantity: decimalToNumber(item.quantity),
+          unitPrice: decimalToNumber(item.unitPrice),
+          discount: decimalToNumber(item.discount),
+          total: decimalToNumber(item.total),
+          isDecimal: Boolean(item.unit?.isDecimal),
+        })),
+        subtotal: decimalToNumber(sale.subtotal),
+        discount: decimalToNumber(sale.discount),
+        promotionDiscount: decimalToNumber(sale.promotionDiscount),
+        loyaltyDiscount: decimalToNumber(sale.loyaltyDiscount),
+        loyaltyPointsEarned: sale.loyaltyPointsEarned || 0,
+        loyaltyPointsRedeemed: sale.loyaltyPointsRedeemed || 0,
+        taxAmount: decimalToNumber(sale.taxAmount),
+        total: decimalToNumber(sale.total),
+        customer: sale.customer,
+        paymentMethod: sale.paymentMethod,
+        amountPaid: decimalToNumber(sale.amountPaid),
+        amountDue: decimalToNumber(sale.amountDue),
+        change: Math.max(
+          0,
+          decimalToNumber(sale.amountPaid) - decimalToNumber(sale.total)
+        ),
+        userFullName: sale.user?.fullName,
+      },
+      settings
+    );
+    if (!ok) {
+      toast.error("يرجى السماح بالنوافذ المنبثقة للطباعة");
+    }
   };
 
   if (isLoading) {
@@ -280,18 +377,25 @@ export default function SaleDetailPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span
             className={`px-3 py-1 rounded-full text-sm font-medium ${status.color}`}
           >
             {status.label}
           </span>
           <button
+            onClick={handlePrintThermal}
+            className="flex items-center gap-2 px-4 py-2 border rounded-lg hover:bg-muted transition-colors"
+          >
+            <Receipt className="w-4 h-4" />
+            إيصال حراري
+          </button>
+          <button
             onClick={handlePrint}
             className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
           >
             <Printer className="w-4 h-4" />
-            طباعة
+            طباعة A4
           </button>
         </div>
       </div>
@@ -320,6 +424,12 @@ export default function SaleDetailPage() {
               <p>
                 <span className="text-muted-foreground">العنوان:</span>{" "}
                 {sale.customer.address}
+              </p>
+            )}
+            {sale.warehouse?.nameAr && (
+              <p>
+                <span className="text-muted-foreground">المخزن:</span>{" "}
+                {sale.warehouse.nameAr}
               </p>
             )}
           </div>
@@ -353,24 +463,50 @@ export default function SaleDetailPage() {
                 {formatCurrency(decimalToNumber(sale.amountDue))}
               </span>
             </p>
+            {(sale.loyaltyPointsEarned || 0) > 0 && (
+              <p className="text-green-700">
+                نقاط مكتسبة: +{sale.loyaltyPointsEarned}
+              </p>
+            )}
+            {(sale.loyaltyPointsRedeemed || 0) > 0 && (
+              <p className="text-amber-700">
+                نقاط مستبدلة: -{sale.loyaltyPointsRedeemed}
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="bg-card rounded-xl p-6 shadow-sm">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2 bg-purple-100 rounded-lg">
-              <Package className="w-5 h-5 text-purple-600" />
+        <div className="bg-card rounded-xl p-6 shadow-sm flex justify-between gap-4">
+          <div className="flex-1 space-y-2 text-sm">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="p-2 bg-purple-100 rounded-lg">
+                <Package className="w-5 h-5 text-purple-600" />
+              </div>
+              <h3 className="font-semibold">الملخص المالي</h3>
             </div>
-            <h3 className="font-semibold">الملخص المالي</h3>
-          </div>
-          <div className="space-y-2 text-sm">
             <div className="flex justify-between">
               <span className="text-muted-foreground">المجموع الفرعي:</span>
               <span>{formatCurrency(decimalToNumber(sale.subtotal))}</span>
             </div>
+            {decimalToNumber(sale.promotionDiscount) > 0 && (
+              <div className="flex justify-between text-green-700">
+                <span>خصم العروض الترويجية:</span>
+                <span>
+                  -{formatCurrency(decimalToNumber(sale.promotionDiscount))}
+                </span>
+              </div>
+            )}
+            {decimalToNumber(sale.loyaltyDiscount) > 0 && (
+              <div className="flex justify-between text-amber-700">
+                <span>خصم نقاط الولاء:</span>
+                <span>
+                  -{formatCurrency(decimalToNumber(sale.loyaltyDiscount))}
+                </span>
+              </div>
+            )}
             {decimalToNumber(sale.discount) > 0 && (
               <div className="flex justify-between text-green-600">
-                <span>الخصم:</span>
+                <span>إجمالي الخصم:</span>
                 <span>-{formatCurrency(decimalToNumber(sale.discount))}</span>
               </div>
             )}
@@ -383,6 +519,20 @@ export default function SaleDetailPage() {
               <span>{formatCurrency(decimalToNumber(sale.total))}</span>
             </div>
           </div>
+
+          {qrDataUrl && (
+            <div className="shrink-0 flex flex-col items-center justify-center border-r pr-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={qrDataUrl}
+                alt="رمز QR الضريبي"
+                className="w-24 h-24 rounded border bg-white p-1"
+              />
+              <span className="text-[10px] text-muted-foreground mt-1">
+                ZATCA QR
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -395,22 +545,22 @@ export default function SaleDetailPage() {
           <table className="w-full">
             <thead className="bg-muted">
               <tr>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   المنتج
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الوحدة
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الكمية
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   سعر الوحدة
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الضريبة
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold">
+                <th className="px-4 py-3 text-right text-sm font-semibold">
                   الإجمالي
                 </th>
               </tr>
@@ -427,7 +577,9 @@ export default function SaleDetailPage() {
                       {item.product.sku}
                     </p>
                   </td>
-                  <td className="px-4 py-3 text-sm">{item.unit.nameAr}</td>
+                  <td className="px-4 py-3 text-sm">
+                    {item.unit?.nameAr || "-"}
+                  </td>
                   <td className="px-4 py-3 text-sm">
                     {decimalToNumber(item.quantity)}
                   </td>
@@ -457,19 +609,19 @@ export default function SaleDetailPage() {
             <table className="w-full">
               <thead className="bg-muted">
                 <tr>
-                  <th className="px-4 py-3 text-left text-sm font-semibold">
+                  <th className="px-4 py-3 text-right text-sm font-semibold">
                     التاريخ
                   </th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold">
+                  <th className="px-4 py-3 text-right text-sm font-semibold">
                     طريقة الدفع
                   </th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold">
+                  <th className="px-4 py-3 text-right text-sm font-semibold">
                     المبلغ
                   </th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold">
+                  <th className="px-4 py-3 text-right text-sm font-semibold">
                     المرجع
                   </th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold">
+                  <th className="px-4 py-3 text-right text-sm font-semibold">
                     ملاحظات
                   </th>
                 </tr>
@@ -484,7 +636,8 @@ export default function SaleDetailPage() {
                       {formatDateTime(payment.createdAt)}
                     </td>
                     <td className="px-4 py-3 text-sm">
-                      {PAYMENT_METHODS[payment.paymentMethod] || payment.paymentMethod}
+                      {PAYMENT_METHODS[payment.paymentMethod] ||
+                        payment.paymentMethod}
                     </td>
                     <td className="px-4 py-3 font-medium text-green-600">
                       {formatCurrency(decimalToNumber(payment.amount))}

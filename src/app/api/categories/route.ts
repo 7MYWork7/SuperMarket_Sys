@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, sanitizeAuditData } from "@/lib/rbac";
 import { z } from "zod";
 
 const categorySchema = z.object({
@@ -15,10 +14,8 @@ const categorySchema = z.object({
 // GET all categories
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error } = await requirePermission("categories", "read");
+    if (error) return error;
 
     const categories = await prisma.category.findMany({
       include: {
@@ -56,10 +53,8 @@ export async function GET(request: NextRequest) {
 // POST create category
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { session, error } = await requirePermission("categories", "create");
+    if (error) return error;
 
     const body = await request.json();
     const validatedData = categorySchema.parse(body);
@@ -77,7 +72,7 @@ export async function POST(request: NextRequest) {
         action: "create",
         resource: "category",
         resourceId: category.id,
-        newData: category as any,
+        newData: sanitizeAuditData(category),
       },
     });
 
